@@ -70,6 +70,7 @@ from .integrations.fsdp import get_fsdp_ckpt_kwargs, update_fsdp_plugin_peft
 from .integrations.liger import apply_liger_kernel
 from .integrations.neftune import activate_neftune, deactivate_neftune
 from .integrations.peft import MIN_PEFT_VERSION
+from .integrations.perforatedai import PerforatedAICycleCallback, setup_perforatedai, split_dendrite_parameter_groups
 from .integrations.tpu import save_tpu_checkpoint, tpu_spmd_dataloader, wrap_model_xla_fsdp
 from .loss.loss_utils import LOSS_MAPPING, ForCausalLMLoss
 from .modelcard import TrainingSummary
@@ -179,8 +180,10 @@ from .utils import (
 from .utils.import_utils import requires
 from .utils.quantization_config import QuantizationMethod
 
+
 try:
     from perforatedai import globals_perforatedai as GPA
+
     _PAI_AVAILABLE = True
 except ImportError:
     _PAI_AVAILABLE = False
@@ -385,7 +388,6 @@ class Trainer:
         optimizers: tuple[torch.optim.Optimizer | None, torch.optim.lr_scheduler.LambdaLR | None] = (None, None),
         optimizer_cls_and_kwargs: tuple[type[torch.optim.Optimizer], dict[str, Any]] | None = None,
         preprocess_logits_for_metrics: Callable[[torch.Tensor, torch.Tensor], torch.Tensor] | None = None,
-        perforate_model: bool = False,
     ):
         # Init flow:
         #   1. Args & seed               – defaults, determinism
@@ -407,8 +409,10 @@ class Trainer:
             args = TrainingArguments(output_dir=output_dir)
         self.args = args
         self.compute_loss_func = compute_loss_func
-        self.perforating_model = perforate_model
-        
+        self.perforating_model = args.perforate_model
+        if self.perforating_model and not _PAI_AVAILABLE:
+            raise ImportError("`perforate_model=True` requires the `perforatedai` package: `pip install perforatedai`")
+
         # When using PerforatedAI, disable automatic saving to avoid conflicts
         if self.perforating_model:
             self.args.save_strategy = SaveStrategy.NO
@@ -451,6 +455,9 @@ class Trainer:
             )
 
         validate_quantization_for_training(model)
+
+        if self.perforating_model:
+            model = setup_perforatedai(model, self.args)
 
         # ---- 4. Distributed strategy ------------------------------------------------
         self.is_model_parallel = False
@@ -582,6 +589,8 @@ class Trainer:
             self.callbacks, self.model, self.processing_class, self.optimizer, self.lr_scheduler
         )
         self.add_callback(PrinterCallback if self.args.disable_tqdm else DEFAULT_PROGRESS_CALLBACK)
+        if self.perforating_model and self.args.perforated_switch_on_schedule_end:
+            self.add_callback(PerforatedAICycleCallback(self.args.perforated_improvement_threshold))
 
         # ---- 9. Hub & output ---------------------------------------------------------
         self.hub_model_id = None  # Set by init_hf_repo() when push_to_hub is enabled
@@ -1189,6 +1198,12 @@ class Trainer:
                     "weight_decay": 0.0,
                 },
             ]
+            if self.perforating_model and self.args.perforated_dendrite_lr_multiplier != 1.0:
+                optimizer_grouped_parameters = split_dendrite_parameter_groups(
+                    opt_model,
+                    optimizer_grouped_parameters,
+                    self.args.learning_rate * self.args.perforated_dendrite_lr_multiplier,
+                )
 
             if self.optimizer_cls_and_kwargs is not None:
                 optimizer_cls, optimizer_kwargs = self.optimizer_cls_and_kwargs
@@ -1489,7 +1504,9 @@ class Trainer:
         epochs_trained, steps_trained_in_current_epoch = self._init_training_state(
             max_steps, num_update_steps_per_epoch, num_train_epochs, resume_from_checkpoint, trial
         )
-        model, train_dataloader = self._prepare_for_training(self._scheduler_max_steps, train_dataloader, resume_from_checkpoint)
+        model, train_dataloader = self._prepare_for_training(
+            self._scheduler_max_steps, train_dataloader, resume_from_checkpoint
+        )
         self._train_dataloader = train_dataloader  # Store for access after restructuring
 
         # Train!
@@ -1799,9 +1816,13 @@ class Trainer:
                     self.control = self.callback_handler.on_optimizer_step(self.args, self.state, self.control)
 
                     # Check for NaN gradients
-                    if grad_norm is not None and (torch.isnan(torch.tensor(grad_norm)) if not isinstance(grad_norm, torch.Tensor) else torch.isnan(grad_norm)):
+                    if grad_norm is not None and (
+                        torch.isnan(torch.tensor(grad_norm))
+                        if not isinstance(grad_norm, torch.Tensor)
+                        else torch.isnan(grad_norm)
+                    ):
                         logger.warning(
-                            "\n" + "="*80 + "\n"
+                            "\n" + "=" * 80 + "\n"
                             f"⚠️  WARNING: NaN GRADIENT DETECTED at step {self.state.global_step}, epoch {epoch + (step + 1) / steps_in_epoch:.2f}\n"
                             "⚠️  This will cause model corruption and unreliable training!\n"
                             "⚠️  Common causes:\n"
@@ -1809,7 +1830,8 @@ class Trainer:
                             "⚠️    2. Numerical instability in the model\n"
                             "⚠️    3. Issues with input data (extreme values, inf, NaN)\n"
                             "⚠️  Try: lower learning rate, add gradient clipping (--max_grad_norm 1.0), or check your data.\n"
-                            + "="*80
+                            + "="
+                            * 80
                         )
 
                     # get leaning rate before update
@@ -1842,9 +1864,14 @@ class Trainer:
                 else:
                     self.control = self.callback_handler.on_substep_end(self.args, self.state, self.control)
 
-                if trainingComplete or ((not self.perforating_model) and (self.control.should_epoch_stop or self.control.should_training_stop)):
+                if trainingComplete or (
+                    (not self.perforating_model)
+                    and (self.control.should_epoch_stop or self.control.should_training_stop)
+                ):
                     break
-            if trainingComplete or ((not self.perforating_model) and (self.control.should_epoch_stop or self.control.should_training_stop)):
+            if trainingComplete or (
+                (not self.perforating_model) and (self.control.should_epoch_stop or self.control.should_training_stop)
+            ):
                 break
 
         # PyTorch/XLA relies on the dataloader to insert mark_step each iteration.
@@ -2147,31 +2174,35 @@ class Trainer:
             metrics = self._evaluate(trial, ignore_keys_for_eval)
 
             # Check for NaN in evaluation metrics
-            eval_loss = metrics.get('eval_loss')
-            if eval_loss is not None and (torch.isnan(torch.tensor(eval_loss)) if not isinstance(eval_loss, torch.Tensor) else torch.isnan(eval_loss)):
+            eval_loss = metrics.get("eval_loss")
+            if eval_loss is not None and (
+                torch.isnan(torch.tensor(eval_loss))
+                if not isinstance(eval_loss, torch.Tensor)
+                else torch.isnan(eval_loss)
+            ):
                 logger.warning(
-                    "\n" + "="*80 + "\n"
+                    "\n" + "=" * 80 + "\n"
                     f"⚠️  WARNING: NaN EVAL_LOSS DETECTED at step {self.state.global_step}, epoch {self.state.epoch:.2f}\n"
                     "⚠️  The model has become corrupted (likely from earlier NaN gradients)!\n"
                     "⚠️  Training metrics may appear to improve but the model is BROKEN.\n"
                     "⚠️  Try: lower learning rate, add gradient clipping (--max_grad_norm 1.0), check for data issues.\n"
-                    + "="*80
+                    + "="
+                    * 80
                 )
 
             if self.perforating_model:
                 # Get metric values
-                eval_accuracy = metrics.get('eval_accuracy')
-                eval_loss = metrics.get('eval_loss')
+                eval_loss = metrics.get("eval_loss")
                 train_loss_avg = self._total_loss_scalar / self.state.global_step if self.state.global_step > 0 else 0
                 # Map score names to their values and labels
                 score_map = {key: (val, key) for key, val in metrics.items()}
-                score_map['train_loss'] = (train_loss_avg, 'Train Loss')
-
-                extra_scores = GPA.pc.get_library_extra_scores()
+                score_map["train_loss"] = (train_loss_avg, "Train Loss")
 
                 missed_any = False
                 # Process extra scores (without validation score)
-                for score_name in GPA.pc.get_library_extra_scores() + GPA.pc.get_library_extra_scores_without_graphing():
+                for score_name in (
+                    GPA.pc.get_library_extra_scores() + GPA.pc.get_library_extra_scores_without_graphing()
+                ):
                     if score_name not in score_map:
                         print(f"Score name '{score_name}' not found in metrics, skipping...")
                         missed_any = True
@@ -2190,7 +2221,9 @@ class Trainer:
                 if validation_score_name in score_map:
                     score_value, score_label = score_map[validation_score_name]
                     if score_value is not None:
-                        self.model, restructured, trainingComplete = GPA.pai_tracker.add_validation_score(score_value, model)
+                        self.model, restructured, trainingComplete = GPA.pai_tracker.add_validation_score(
+                            score_value, model
+                        )
                     else:
                         restructured = False
                         trainingComplete = False
@@ -2199,8 +2232,8 @@ class Trainer:
                         f"Validation score '{validation_score_name}' not found in metrics. "
                         f"Available metrics: {list(score_map.keys())}"
                     )
-                    
-                if(missed_any):
+
+                if missed_any:
                     print("score map: ", score_map)
 
                 model = self.model
@@ -2220,7 +2253,7 @@ class Trainer:
                         self.optimizer,
                         self.lr_scheduler,
                     )
-                    if hasattr(self, '_train_dataloader'):
+                    if hasattr(self, "_train_dataloader"):
                         self.callback_handler.train_dataloader = self._train_dataloader
                     GPA.pai_tracker.set_optimizer_instance(self.optimizer)
                 self.model.train()

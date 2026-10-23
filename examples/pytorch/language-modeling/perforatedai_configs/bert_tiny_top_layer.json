@@ -1,0 +1,31 @@
+{
+  "configuration_confirmed": true,
+  "library_extra_scores": [
+    "train_loss"
+  ],
+  "library_extra_scores_without_graphing": [
+    "eval_accuracy"
+  ],
+  "max_dendrites": 6,
+  "module_ids_to_track": [
+    ".cls.predictions.decoder",
+    ".bert.encoder.layer.0"
+  ],
+  "module_names_to_perforate": [
+    "Linear"
+  ],
+  "module_names_to_track": [
+    "BertEmbeddings",
+    "LayerNorm"
+  ],
+  "output_dimensions": [
+    -1,
+    -1,
+    0
+  ],
+  "parameter_ids_to_track": [
+    ".cls.predictions.bias"
+  ],
+  "perforated_dendrite_lr_multiplier": 30,
+  "testing_dendrite_capacity": false
+}

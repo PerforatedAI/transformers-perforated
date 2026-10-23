@@ -39,6 +39,7 @@ import logging
 import math
 import os
 import sys
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from itertools import chain
 
@@ -61,6 +62,7 @@ from transformers import (
     is_torch_xla_available,
     set_seed,
 )
+from transformers.data.data_collator import pad_without_fast_tokenizer_warning
 from transformers.utils import check_min_version
 from transformers.utils.versions import require_version
 
@@ -231,6 +233,16 @@ class DataTrainingArguments:
         },
     )
     streaming: bool = field(default=False, metadata={"help": "Enable streaming mode"})
+    fixed_eval_masks: bool | None = field(
+        default=None,
+        metadata={
+            "help": (
+                "Mask the evaluation set once using `--seed` instead of re-masking it on every evaluation, so "
+                "unchanged weights always get the same eval loss. Defaults to on with `--perforate_model`, which "
+                "decides which model to keep by comparing eval losses. Not applied with `--streaming`."
+            )
+        },
+    )
 
     def __post_init__(self):
         if self.streaming:
@@ -247,6 +259,29 @@ class DataTrainingArguments:
                 extension = self.validation_file.split(".")[-1]
                 if extension not in ["csv", "json", "txt"]:
                     raise ValueError("`validation_file` should be a csv, a json or a txt file.")
+
+
+class DataCollatorForMLMWithFixedEvalMasks(DataCollatorForLanguageModeling):
+    """
+    Masks batches on the fly like [`DataCollatorForLanguageModeling`], except for examples that were already masked
+    ahead of time and carry their own `labels`, which are only padded.
+    """
+
+    def torch_call(self, examples):
+        if not (isinstance(examples[0], Mapping) and "labels" in examples[0]):
+            return super().torch_call(examples)
+        labels = [example["labels"] for example in examples]
+        features = [{key: value for key, value in example.items() if key != "labels"} for example in examples]
+        batch = pad_without_fast_tokenizer_warning(
+            self.tokenizer, features, return_tensors="pt", pad_to_multiple_of=self.pad_to_multiple_of
+        )
+        batch["labels"] = torch.full(batch["input_ids"].shape, -100, dtype=torch.long)
+        for i, example_labels in enumerate(labels):
+            if self.tokenizer.padding_side == "left":
+                batch["labels"][i, -len(example_labels) :] = torch.tensor(example_labels)
+            else:
+                batch["labels"][i, : len(example_labels)] = torch.tensor(example_labels)
+        return batch
 
 
 def main():
@@ -589,11 +624,39 @@ def main():
     # Data collator
     # This one will take care of randomly masking the tokens.
     pad_to_multiple_of_8 = data_args.line_by_line and training_args.fp16 and not data_args.pad_to_max_length
-    data_collator = DataCollatorForLanguageModeling(
+    data_collator = DataCollatorForMLMWithFixedEvalMasks(
         tokenizer=tokenizer,
         mlm_probability=data_args.mlm_probability,
         pad_to_multiple_of=8 if pad_to_multiple_of_8 else None,
     )
+
+    fixed_eval_masks = (
+        training_args.perforate_model if data_args.fixed_eval_masks is None else data_args.fixed_eval_masks
+    )
+    if training_args.do_eval and fixed_eval_masks and not data_args.streaming:
+        # Re-masking on every evaluation moves the eval loss of unchanged weights by about as much as a dendrite
+        # improves it, so draw the masks once.
+        eval_masker = DataCollatorForLanguageModeling(tokenizer=tokenizer, mlm_probability=data_args.mlm_probability)
+        eval_masker.generator = torch.Generator().manual_seed(training_args.seed)
+
+        def mask_eval_examples(examples):
+            masked_input_ids, labels = [], []
+            for input_ids, special_tokens_mask in zip(examples["input_ids"], examples["special_tokens_mask"]):
+                example_input_ids, example_labels = eval_masker.torch_mask_tokens(
+                    torch.tensor([input_ids]), special_tokens_mask=torch.tensor([special_tokens_mask])
+                )
+                masked_input_ids.append(example_input_ids[0].tolist())
+                labels.append(example_labels[0].tolist())
+            return {"input_ids": masked_input_ids, "labels": labels}
+
+        eval_dataset = eval_dataset.map(
+            mask_eval_examples,
+            batched=True,
+            remove_columns=["special_tokens_mask"],
+            load_from_cache_file=False,
+            keep_in_memory=True,
+            desc="Masking evaluation set once",
+        )
 
     # Initialize our Trainer
     trainer = Trainer(

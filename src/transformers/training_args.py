@@ -345,6 +345,26 @@ class TrainingArguments:
             Whether to find a batch size that will fit into memory automatically through exponential decay, avoiding
             CUDA Out-of-Memory errors.
 
+        > PerforatedAI
+
+        perforate_model (`bool`, *optional*, defaults to `False`):
+            Whether to add [PerforatedAI](https://github.com/PerforatedAI/PerforatedAI) dendrites to the model.
+            Training then runs in cycles of `num_train_epochs` epochs, each adding one dendrite and restarting the
+            learning rate schedule, until PerforatedAI ends it. Requires the `perforatedai` package.
+        perforated_config_file (`str`, *optional*):
+            PerforatedAI config JSON with the perforation targets and other PerforatedAI settings.
+        perforated_dendrite_lr_multiplier (`float`, *optional*):
+            Learning rate of the dendrite parameters as a multiple of `learning_rate`. A dendrite's output weights
+            start at 0, so at a fine-tuning learning rate they barely move. Defaults to the
+            `perforated_dendrite_lr_multiplier` value in `perforated_config_file`, or 1.0 if it has none.
+        perforated_switch_on_schedule_end (`bool`, *optional*, defaults to `True`):
+            Whether to add the next dendrite as soon as the learning rate schedule of `num_train_epochs` epochs ends,
+            instead of continuing at learning rate 0 until PerforatedAI's own switch criterion is met. Overrides
+            PerforatedAI's switch mode and requires `eval_strategy="epoch"` and an integer `num_train_epochs`.
+        perforated_improvement_threshold (`float`, *optional*, defaults to 0.001):
+            With `perforated_switch_on_schedule_end`, training ends at the first cycle whose best validation score
+            improves on the best of all previous cycles by less than this fraction.
+
         > Logging & Monitoring Training
 
         logging_strategy (`str` or [`~trainer_utils.IntervalStrategy`], *optional*, defaults to `"steps"`):
@@ -948,6 +968,36 @@ class TrainingArguments:
         },
     )
 
+    # --- PerforatedAI ---
+    perforate_model: bool = field(
+        default=False,
+        metadata={
+            "help": "Add PerforatedAI dendrites to the model. Training runs in cycles of `num_train_epochs` epochs, each adding one dendrite, until PerforatedAI ends it. Requires `perforatedai`."
+        },
+    )
+    perforated_config_file: str | None = field(
+        default=None,
+        metadata={"help": "PerforatedAI config JSON with the perforation targets and other PerforatedAI settings."},
+    )
+    perforated_dendrite_lr_multiplier: float | None = field(
+        default=None,
+        metadata={
+            "help": "Learning rate of the dendrite parameters as a multiple of `learning_rate`. Dendrite output weights start at 0, so at a fine-tuning learning rate they barely move. Defaults to the `perforated_dendrite_lr_multiplier` value in `perforated_config_file`, or 1.0."
+        },
+    )
+    perforated_switch_on_schedule_end: bool = field(
+        default=True,
+        metadata={
+            "help": "Add the next dendrite as soon as the learning rate schedule of `num_train_epochs` epochs ends instead of continuing at learning rate 0. Requires `eval_strategy='epoch'` and an integer `num_train_epochs`."
+        },
+    )
+    perforated_improvement_threshold: float = field(
+        default=0.001,
+        metadata={
+            "help": "With `perforated_switch_on_schedule_end`, end training at the first cycle whose best validation score improves on the best previous cycle by less than this fraction."
+        },
+    )
+
     # --- Logging & Monitoring ---
     logging_strategy: IntervalStrategy | str = field(
         default="steps",
@@ -1501,6 +1551,15 @@ class TrainingArguments:
         self.hub_strategy = HubStrategy(self.hub_strategy)
         self.lr_scheduler_type = SchedulerType(self.lr_scheduler_type)
         self.optim = OptimizerNames(self.optim)
+
+        if (
+            self.perforate_model
+            and self.perforated_switch_on_schedule_end
+            and (self.eval_strategy != IntervalStrategy.EPOCH or not float(self.num_train_epochs).is_integer())
+        ):
+            raise ValueError(
+                "`perforated_switch_on_schedule_end` requires `eval_strategy='epoch'` and an integer `num_train_epochs`"
+            )
 
         if isinstance(self.debug, str):
             self.debug = [DebugOption(s) for s in self.debug.split()]

@@ -1,0 +1,54 @@
+{
+  "configuration_confirmed": true,
+  "library_extra_scores": [
+    "train_loss"
+  ],
+  "library_extra_scores_without_graphing": [
+    "eval_accuracy"
+  ],
+  "max_dendrites": 6,
+  "module_ids_to_track": [
+    ".cls.predictions.decoder",
+    ".bert.encoder.layer.0",
+    ".bert.encoder.layer.1",
+    ".bert.encoder.layer.2",
+    ".bert.encoder.layer.3",
+    ".bert.encoder.layer.4",
+    ".bert.encoder.layer.5",
+    ".bert.encoder.layer.6",
+    ".bert.encoder.layer.7",
+    ".bert.encoder.layer.8",
+    ".bert.encoder.layer.9",
+    ".bert.encoder.layer.10",
+    ".bert.encoder.layer.11",
+    ".bert.encoder.layer.12",
+    ".bert.encoder.layer.13",
+    ".bert.encoder.layer.14",
+    ".bert.encoder.layer.15",
+    ".bert.encoder.layer.16",
+    ".bert.encoder.layer.17",
+    ".bert.encoder.layer.18",
+    ".bert.encoder.layer.19",
+    ".bert.encoder.layer.20",
+    ".bert.encoder.layer.21",
+    ".bert.encoder.layer.22",
+    ".bert.encoder.layer.23"
+  ],
+  "module_names_to_perforate": [
+    "Linear"
+  ],
+  "module_names_to_track": [
+    "BertEmbeddings",
+    "LayerNorm"
+  ],
+  "output_dimensions": [
+    -1,
+    -1,
+    0
+  ],
+  "parameter_ids_to_track": [
+    ".cls.predictions.bias"
+  ],
+  "perforated_dendrite_lr_multiplier": 30,
+  "testing_dendrite_capacity": false
+}
