@@ -18,7 +18,6 @@ https://github.com/PerforatedAI/PerforatedAI
 """
 
 import datetime
-import json
 import os
 
 from ..trainer_callback import TrainerCallback
@@ -26,13 +25,6 @@ from ..utils import logging
 
 
 logger = logging.get_logger(__name__)
-
-# Parameters PAI adds for dendrites. `dendrite_module.parent_module` is a stale copy of the wrapped module, not a dendrite.
-DENDRITE_PARAMETER_MARKERS = (
-    ".dendrite_module.layers.",
-    ".dendrites_to_top.",
-    ".dendrite_module.dendrites_to_dendrites.",
-)
 
 
 def is_perforated(model) -> bool:
@@ -51,16 +43,11 @@ def setup_perforatedai(model, args):
     from perforatedai import globals_perforatedai as GPA
     from perforatedai import utils_perforatedai as UPA
 
-    if args.perforated_dendrite_lr_multiplier is None:
-        # PAI ignores keys it doesn't know, so the config file can also carry this Trainer setting.
-        config_values = {}
-        if args.perforated_config_file is not None:
-            with open(args.perforated_config_file) as f:
-                config_values = json.load(f)
-        args.perforated_dendrite_lr_multiplier = float(config_values.get("perforated_dendrite_lr_multiplier", 1.0))
     if args.perforated_config_file is not None:
         GPA.pc.set_config_file(args.perforated_config_file)
         GPA.pc.sync_config_sources()
+    if args.perforated_dendrite_lr_multiplier is not None:
+        GPA.pc.set_dendrite_lr_multiplier(args.perforated_dendrite_lr_multiplier)
     if not GPA.pc.get_library_validation_score():
         metric = args.metric_for_best_model or "loss"
         GPA.pc.set_library_validation_score(metric if metric.startswith("eval_") else f"eval_{metric}")
@@ -87,23 +74,6 @@ def setup_perforatedai(model, args):
         making_graphs=True,
         config_file=args.perforated_config_file,
     )
-
-
-def split_dendrite_parameter_groups(model, parameter_groups, dendrite_lr):
-    """Splits optimizer parameter groups so that dendrite parameters train with learning rate `dendrite_lr`."""
-    dendrite_parameters = {
-        id(param) for name, param in model.named_parameters() if any(m in name for m in DENDRITE_PARAMETER_MARKERS)
-    }
-    dendrite_groups = [
-        {**group, "params": [p for p in group["params"] if id(p) in dendrite_parameters], "lr": dendrite_lr}
-        for group in parameter_groups
-    ]
-    main_groups = [
-        {**group, "params": [p for p in group["params"] if id(p) not in dendrite_parameters]}
-        for group in parameter_groups
-    ]
-    # PAI records the learning rate of the last parameter group, so the main groups go last.
-    return [group for group in dendrite_groups + main_groups if group["params"]]
 
 
 class PerforatedAICycleCallback(TrainerCallback):

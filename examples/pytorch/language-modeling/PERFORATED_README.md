@@ -88,7 +88,7 @@ The base and large configs also fit the cased checkpoints. PAI saves its best mo
 
 Training stops after the config's 6 dendrites, or earlier at the first cycle that improves the eval loss by less than `--perforated_improvement_threshold` (default 0.1%). What the settings do:
 
-- The configs set `perforated_dendrite_lr_multiplier` to 30, which trains the dendrites at 30× `--learning_rate`. A dendrite's output weights start at 0, so at a fine-tuning learning rate they barely move and the dendrites add nothing. Pass `--perforated_dendrite_lr_multiplier` to override it.
+- The configs set PAI's `dendrite_lr_multiplier` to 30, which trains the dendrites at 30× `--learning_rate`. A dendrite's output weights start at 0, so at a fine-tuning learning rate they barely move and the dendrites add nothing. Pass `--perforated_dendrite_lr_multiplier` to override it.
 - `--perforated_switch_on_schedule_end` (on by default) adds the next dendrite as soon as the LR schedule ends instead of continuing at learning rate 0.
 - `--fixed_eval_masks` (on by default with `--perforate_model`) masks the eval set once. Redrawing the masks at every evaluation moves the eval loss of unchanged weights by about as much as a dendrite improves it, and PAI compares eval losses to decide which model to keep.
 

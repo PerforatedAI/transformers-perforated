@@ -355,8 +355,8 @@ class TrainingArguments:
             PerforatedAI config JSON with the perforation targets and other PerforatedAI settings.
         perforated_dendrite_lr_multiplier (`float`, *optional*):
             Learning rate of the dendrite parameters as a multiple of `learning_rate`. A dendrite's output weights
-            start at 0, so at a fine-tuning learning rate they barely move. Defaults to the
-            `perforated_dendrite_lr_multiplier` value in `perforated_config_file`, or 1.0 if it has none.
+            start at 0, so at a fine-tuning learning rate they barely move. Overrides PerforatedAI's
+            `dendrite_lr_multiplier`, which `perforated_config_file` can set and which defaults to 1.0.
         perforated_switch_on_schedule_end (`bool`, *optional*, defaults to `True`):
             Whether to add the next dendrite as soon as the learning rate schedule of `num_train_epochs` epochs ends,
             instead of continuing at learning rate 0 until PerforatedAI's own switch criterion is met. Overrides
@@ -982,7 +982,7 @@ class TrainingArguments:
     perforated_dendrite_lr_multiplier: float | None = field(
         default=None,
         metadata={
-            "help": "Learning rate of the dendrite parameters as a multiple of `learning_rate`. Dendrite output weights start at 0, so at a fine-tuning learning rate they barely move. Defaults to the `perforated_dendrite_lr_multiplier` value in `perforated_config_file`, or 1.0."
+            "help": "Learning rate of the dendrite parameters as a multiple of `learning_rate`. Dendrite output weights start at 0, so at a fine-tuning learning rate they barely move. Overrides PerforatedAI's `dendrite_lr_multiplier`, which `perforated_config_file` can set and which defaults to 1.0."
         },
     )
     perforated_switch_on_schedule_end: bool = field(

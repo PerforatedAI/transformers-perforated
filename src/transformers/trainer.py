@@ -70,7 +70,7 @@ from .integrations.fsdp import get_fsdp_ckpt_kwargs, update_fsdp_plugin_peft
 from .integrations.liger import apply_liger_kernel
 from .integrations.neftune import activate_neftune, deactivate_neftune
 from .integrations.peft import MIN_PEFT_VERSION
-from .integrations.perforatedai import PerforatedAICycleCallback, setup_perforatedai, split_dendrite_parameter_groups
+from .integrations.perforatedai import PerforatedAICycleCallback, setup_perforatedai
 from .integrations.tpu import save_tpu_checkpoint, tpu_spmd_dataloader, wrap_model_xla_fsdp
 from .loss.loss_utils import LOSS_MAPPING, ForCausalLMLoss
 from .modelcard import TrainingSummary
@@ -1198,17 +1198,19 @@ class Trainer:
                     "weight_decay": 0.0,
                 },
             ]
-            if self.perforating_model and self.args.perforated_dendrite_lr_multiplier != 1.0:
-                optimizer_grouped_parameters = split_dendrite_parameter_groups(
-                    opt_model,
-                    optimizer_grouped_parameters,
-                    self.args.learning_rate * self.args.perforated_dendrite_lr_multiplier,
-                )
 
             if self.optimizer_cls_and_kwargs is not None:
                 optimizer_cls, optimizer_kwargs = self.optimizer_cls_and_kwargs
             else:
                 optimizer_cls, optimizer_kwargs = self.get_optimizer_cls_and_kwargs(self.args, opt_model)
+
+            if self.perforating_model:
+                from perforatedai import utils_perforatedai as UPA
+
+                # Moves dendrite parameters into their own groups, trained at PAI's `dendrite_lr_multiplier` times lr.
+                optimizer_grouped_parameters = UPA.get_parameter_groups(
+                    optimizer_grouped_parameters, optimizer_kwargs.get("lr", self.args.learning_rate)
+                )
 
             # Check if this is a factory (for complex optimizers like Muon, Dion)
             # Factories are instantiated first, then called with (opt_model, **kwargs)
