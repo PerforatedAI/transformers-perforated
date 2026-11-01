@@ -1541,6 +1541,7 @@ class Trainer:
         # on TPUs), then gets drained into _total_loss_scalar at each logging step.
         self._tr_loss = torch.tensor(0.0, device=args.device)
         self._total_loss_scalar = 0.0
+        self._perforated_train_loss_at_last_evaluation = (0.0, self.state.global_step)
         self._globalstep_last_logged = self.state.global_step
 
         if self.perforating_model and self.optimizer is not None:
@@ -2195,7 +2196,12 @@ class Trainer:
             if self.perforating_model:
                 # Get metric values
                 eval_loss = metrics.get("eval_loss")
-                train_loss_avg = self._total_loss_scalar / self.state.global_step if self.state.global_step > 0 else 0
+                # Mean training loss since the previous evaluation, including the steps not logged yet.
+                total_loss = self._total_loss_scalar + nested_gather(tr_loss, self.args.parallel_mode).mean().item()
+                last_total_loss, last_step = self._perforated_train_loss_at_last_evaluation
+                steps = self.state.global_step - last_step
+                train_loss_avg = (total_loss - last_total_loss) / steps if steps > 0 else 0
+                self._perforated_train_loss_at_last_evaluation = (total_loss, self.state.global_step)
                 # Map score names to their values and labels
                 score_map = {key: (val, key) for key, val in metrics.items()}
                 score_map["train_loss"] = (train_loss_avg, "Train Loss")
@@ -2245,6 +2251,9 @@ class Trainer:
                     self.lr_scheduler = None
                     self.create_optimizer()
                     self.model, self.optimizer = self.accelerator.prepare(self.model, self.optimizer)
+                    # With perforated backpropagation, PAI drops the parameter groups that do not train in the
+                    # new mode, so the scheduler must be created after it.
+                    GPA.pai_tracker.set_optimizer_instance(self.optimizer)
                     self.create_scheduler(num_training_steps=self._scheduler_max_steps)
                     # Reuse the current handler's callbacks: `self.callbacks` lacks the progress/printer callback
                     # added through add_callback(), so rebuilding from it silently drops all training logs.
@@ -2257,7 +2266,6 @@ class Trainer:
                     )
                     if hasattr(self, "_train_dataloader"):
                         self.callback_handler.train_dataloader = self._train_dataloader
-                    GPA.pai_tracker.set_optimizer_instance(self.optimizer)
                 self.model.train()
                 self.model_wrapped = self.model
                 self.callback_handler.model = self.model

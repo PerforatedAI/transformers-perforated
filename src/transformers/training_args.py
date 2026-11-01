@@ -359,8 +359,9 @@ class TrainingArguments:
             `dendrite_lr_multiplier`, which `perforated_config_file` can set and which defaults to 1.0.
         perforated_switch_on_schedule_end (`bool`, *optional*, defaults to `True`):
             Whether to add the next dendrite as soon as the learning rate schedule of `num_train_epochs` epochs ends,
-            instead of continuing at learning rate 0 until PerforatedAI's own switch criterion is met. Overrides
-            PerforatedAI's switch mode and requires `eval_strategy="epoch"` and an integer `num_train_epochs`.
+            instead of continuing at learning rate 0 until PerforatedAI's own switch criterion is met. With
+            perforated backpropagation, dendrite training also lasts one schedule. Overrides PerforatedAI's switch
+            mode and requires `eval_strategy="epoch"` and an integer `num_train_epochs`.
         perforated_improvement_threshold (`float`, *optional*, defaults to 0.001):
             With `perforated_switch_on_schedule_end`, training ends at the first cycle whose best validation score
             improves on the best of all previous cycles by less than this fraction.

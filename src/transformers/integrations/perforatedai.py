@@ -55,6 +55,9 @@ def setup_perforatedai(model, args):
         # The trainer builds every LR schedule to last num_train_epochs, so switch as soon as it reaches the end.
         GPA.pc.set_switch_mode(GPA.pc.DOING_FIXED_SWITCH)
         GPA.pc.set_n_fixed_switch_num(int(args.num_train_epochs))
+        if GPA.pc.get_perforated_backpropagation():
+            # Dendrite training with perforated backpropagation also runs for one whole schedule.
+            GPA.pc.set_p_fixed_switch_num(int(args.num_train_epochs))
         # PAI applies its threshold between the epochs of a cycle too, so keep every improvement and let
         # PerforatedAICycleCallback apply `perforated_improvement_threshold` to whole cycles.
         GPA.pc.set_improvement_threshold([0.0])
