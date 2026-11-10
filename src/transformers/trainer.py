@@ -1815,7 +1815,16 @@ class Trainer:
                     grad_norm = self._get_grad_norm(model, grad_norm=grad_norm)
 
                     self.control = self.callback_handler.on_pre_optimizer_step(self.args, self.state, self.control)
-                    self.optimizer.step()
+                    if self._perforated_bypasses_grad_scaler():
+                        # Matches the unscaled backward above: step the optimizer without the scaler, so
+                        # accelerate takes its no-scaler branch instead of GradScaler.step().
+                        held_scaler, self.optimizer.scaler = self.optimizer.scaler, None
+                        try:
+                            self.optimizer.step()
+                        finally:
+                            self.optimizer.scaler = held_scaler
+                    else:
+                        self.optimizer.step()
                     self.control = self.callback_handler.on_optimizer_step(self.args, self.state, self.control)
 
                     # Check for NaN gradients
@@ -2021,7 +2030,14 @@ class Trainer:
             if self.accelerator.distributed_type == DistributedType.DEEPSPEED:
                 kwargs["scale_wrt_gas"] = False
 
-            self.accelerator.backward(loss, **kwargs)
+            if self._perforated_bypasses_grad_scaler():
+                # PerforatedAI dendrite training ("p" mode) adds gradients through its own hook-driven,
+                # unscaled backward. If the loss were scaled here, the scaler would record no inf checks
+                # for the optimizer's dendrite parameters and `GradScaler.step` would hand a plain int to
+                # the fused optimizer (`found_inf.device` -> AttributeError). Bypass it for this phase.
+                loss.backward()
+            else:
+                self.accelerator.backward(loss, **kwargs)
 
             return loss.detach()
 
@@ -2250,6 +2266,16 @@ class Trainer:
                     self.optimizer = None
                     self.lr_scheduler = None
                     self.create_optimizer()
+                    # `prepare` appends to `accelerator._optimizers` and never removes, so every PAI
+                    # restructure leaves the superseded optimizer registered. With fp16,
+                    # `Accelerator.unscale_gradients` walks that whole list (it carries an upstream TODO
+                    # saying it "unscales all optimizers where we should only unscale the one where
+                    # parameters are"), so the stale entries break unscaling for the optimizer actually
+                    # being stepped: gradients stay multiplied by the loss scale and training stalls.
+                    # Only the optimizer created below should be registered.
+                    registered_optimizers = getattr(self.accelerator, "_optimizers", None)
+                    if registered_optimizers is not None:
+                        registered_optimizers.clear()
                     self.model, self.optimizer = self.accelerator.prepare(self.model, self.optimizer)
                     # With perforated backpropagation, PAI drops the parameter groups that do not train in the
                     # new mode, so the scheduler must be created after it.
@@ -2693,17 +2719,45 @@ class Trainer:
         input_tokens = torch.as_tensor(input_tokens, device=self.args.device, dtype=torch.int64)
         self.state.num_input_tokens_seen += self.accelerator.gather(input_tokens).sum().item()
 
+    def _perforated_bypasses_grad_scaler(self) -> bool:
+        """
+        True while PerforatedAI is training dendrites ("p" mode) and a gradient scaler is active.
+
+        PAI's dendrite gradients come from its own hook-driven backward, which is never scaled. Mixing
+        that with `GradScaler` leaves no inf checks recorded for the optimizer, so `GradScaler.step`
+        computes `found_inf` as `sum([])`, a plain int, and the fused optimizer then dereferences
+        `found_inf.device`. Bypassing the scaler for this phase is the documented fix; the main network
+        phase ("n" mode) keeps full mixed-precision behavior.
+        """
+        if not self.perforating_model:
+            return False
+        if getattr(self.optimizer, "scaler", None) is None:
+            return False
+        from perforatedai import globals_perforatedai as GPA
+
+        tracker = getattr(GPA, "pai_tracker", None)
+        member_vars = getattr(tracker, "member_vars", None)
+        return isinstance(member_vars, dict) and member_vars.get("mode") == "p"
+
     def _clip_grad_norm(self, model):
         """Clip gradients to max_grad_norm. Returns the pre-clip gradient norm."""
         if is_sagemaker_mp_enabled() and self.args.fp16:
             return self.optimizer.clip_master_grads(self.args.max_grad_norm)
+        if self._perforated_bypasses_grad_scaler():
+            # Gradients were produced unscaled, and `accelerator.clip_grad_norm_` would call
+            # `scaler.unscale_`, which raises once the scaler is left mid-state by the bypassed step.
+            return torch.nn.utils.clip_grad_norm_(model.parameters(), self.args.max_grad_norm)
         return self.accelerator.clip_grad_norm_(model.parameters(), self.args.max_grad_norm)
 
     def _get_grad_norm(self, model, grad_norm=None):
         """Return the gradient norm as a Python float."""
         if grad_norm is None:
-            # Compute norm without clipping (inf means no actual clipping happens)
-            grad_norm = self.accelerator.clip_grad_norm_(model.parameters(), float("inf"))
+            if self._perforated_bypasses_grad_scaler():
+                # Same reason as _clip_grad_norm: stay off the scaler while PAI trains dendrites.
+                grad_norm = torch.nn.utils.clip_grad_norm_(model.parameters(), float("inf"))
+            else:
+                # Compute norm without clipping (inf means no actual clipping happens)
+                grad_norm = self.accelerator.clip_grad_norm_(model.parameters(), float("inf"))
 
         if self.accelerator.distributed_type == DistributedType.DEEPSPEED:
             if hasattr(grad_norm, "item"):
