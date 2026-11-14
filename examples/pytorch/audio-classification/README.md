@@ -144,3 +144,86 @@ It has been verified that the script works for the following datasets:
 | Keyword Spotting | [facebook/hubert-base-ls960](https://huggingface.co/facebook/hubert-base-ls960) | 12 | 0.9819 | 1 V100 GPU | 14min  | [here](https://huggingface.co/anton-l/hubert-base-ft-keyword-spotting) |
 | Keyword Spotting | [asapp/sew-mid-100k](https://huggingface.co/asapp/sew-mid-100k) | 24 | 0.9757 | 1 V100 GPU | 15min  | [here](https://huggingface.co/anton-l/sew-mid-100k-ft-keyword-spotting) |
 | Common Language | [facebook/wav2vec2-base](https://huggingface.co/facebook/wav2vec2-base) | 12 | 0.7945 | 4 V100 GPUs | 1h10m  | [here](https://huggingface.co/anton-l/wav2vec2-base-lang-id) |
+
+## PerforatedAI dendrites
+
+`run_audio_classification_perforatedai.py` is a copy of `run_audio_classification.py` that adds
+[PerforatedAI](https://github.com/PerforatedAI/PerforatedAI) dendrites to the model. The only difference between the
+two files is a six-line block that sets `perforate_model` and points at
+`perforatedai_configs/audio_classification.json`; every PerforatedAI setting lives in that JSON, and any key left out
+of it keeps its library default. Both can be overridden on the command line.
+
+Install the library with `pip install perforatedai`. Dendrites are then trained by gradient descent. The separate
+`perforatedbp` package enables Perforated Backpropagation instead; it needs a license, and the example works without
+it.
+
+Run exactly the Keyword Spotting command from [Single-GPU](#single-gpu) above, with the script name swapped:
+
+```bash
+python run_audio_classification_perforatedai.py \
+    --model_name_or_path facebook/wav2vec2-base \
+    --dataset_name s3prl/superb \
+    --dataset_config_name ks \
+    --output_dir wav2vec2-base-ft-keyword-spotting-perforatedai \
+    --remove_unused_columns False \
+    --do_train \
+    --do_eval \
+    --fp16 \
+    --learning_rate 3e-5 \
+    --max_length_seconds 1 \
+    --attention_mask False \
+    --warmup_steps 0.1 \
+    --num_train_epochs 5 \
+    --per_device_train_batch_size 32 \
+    --gradient_accumulation_steps 4 \
+    --per_device_eval_batch_size 32 \
+    --dataloader_num_workers 4 \
+    --logging_strategy steps \
+    --logging_steps 10 \
+    --eval_strategy epoch \
+    --save_strategy no \
+    --metric_for_best_model accuracy \
+    --seed 0
+```
+
+PerforatedAI repeats the 5-epoch schedule once per cycle, adding one dendrite per cycle, and stops on its own when a
+cycle improves the best accuracy by less than `pai_improvement_threshold` (0.1%). A run therefore takes several times
+longer than the plain example.
+
+### Expected results
+
+Keyword Spotting, `facebook/wav2vec2-base`, one RTX PRO 6000, `--fp16`, gradient-descent dendrites.
+Accuracy is `eval_accuracy` on the 6,798-example validation split, mean ± sample standard deviation.
+
+| Run | Seeds | Accuracy | Added parameters |
+|-----|-------|----------|------------------|
+| `run_audio_classification.py`, 5 epochs (the command above, unperforated) | 5 | 0.9824 ± 0.0010 | — |
+| `run_audio_classification_perforatedai.py`, 1–2 dendrites | 4 | 0.9842 ± 0.0008 | +0.21% to +0.42% |
+| `run_audio_classification.py`, 15 epochs | 5 | 0.9842 ± 0.0005 | — |
+
+Per-seed perforated results were 0.9851 (2 dendrites), 0.9844, 0.9838 and 0.9832 (1 dendrite each). The best seed,
+0.9851, is higher than any unperforated run at any length.
+
+Read the third row before drawing conclusions. Dendrites cut the error of the published 5-epoch recipe by about 10%
+relative for under half a percent more parameters, but each PerforatedAI cycle re-runs the whole schedule, so a
+2-dendrite run spends 15 epochs training the main network plus 11 more training candidates. Simply running the
+unperforated example for those same 15 epochs reaches the same accuracy more cheaply. On this task the dendrites are
+therefore worth roughly what the extra epochs are worth, not more. Keyword Spotting is also close to saturated — at
+98.2% over 6,798 examples the entire table spans about 12 validation samples — so it is a good smoke test for the
+integration and a poor one for measuring how much dendrites help.
+
+### Notes on the config
+
+Two settings in `perforatedai_configs/audio_classification.json` are specific to this script:
+
+- `module_ids_to_track` lists the seven `wav2vec2.feature_extractor.conv_layers.*.conv` modules. The script calls
+  `model.freeze_feature_encoder()`, so those convolutions never receive a backward pass. Perforating them (they match
+  `Conv1d` in `module_names_to_perforate`) makes PerforatedAI fail at the first switch with a missing
+  `dendrite_storage_shape`. Tracking them instead is the documented fix.
+- `module_settings` gives `.classifier` an `output_dimensions` of `[-1, 0]`, matching the 2-D `(batch, labels)` output
+  of the classification head rather than the 3-D default.
+
+`perforated_backpropagation` and `no_extra_n_modes` are deliberately absent. `perforatedai` sets both when it is
+imported, which marks them as manually set, and manually set keys are never overwritten by a config file — so a value
+for either in the JSON is silently ignored. Setting `perforated_backpropagation` to `true` without the `perforatedbp`
+package also raises `ValueError`. Leaving both out lets the same file work with or without that package.
