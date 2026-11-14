@@ -76,23 +76,6 @@ python run_translation.py \
     --predict_with_generate
 ```
 
-> **PerforatedAI (this fork):** this same command adds [PerforatedAI](https://github.com/PerforatedAI/PerforatedAI)
-> dendrites to the model, because `perforatedai_configs/t5-small.json` sits next to the script. It holds every
-> PerforatedAI setting: up to 5 ReLU dendrites on the attention outputs of the last decoder block, +0.87% parameters
-> each. The model is then evaluated every epoch, and each dendrite trains for another cycle of `--num_train_epochs`
-> epochs. Pass `--perforate_model False` to train without dendrites. The `opus-mt-en-ro` command above has no config,
-> so it trains as usual.
->
-> | | Without dendrites | With 3 dendrites (+2.6% parameters) |
-> |---|---|---|
-> | Eval loss | 1.398 | **1.378** |
-> | BLEU | 26.41 | **26.84** |
-> | Test loss (perplexity) | 1.423 (4.15) | **1.409 (4.09), −1.4% perplexity** |
->
-> The BLEU logged at each epoch during training uses the default generation length of 20 tokens and runs low. The
-> final evaluation uses `--val_max_target_length`. With a recent `huggingface_hub`, use the dataset's full id:
-> `--dataset_name wmt/wmt16`.
-
 If you get a terrible BLEU score, make sure that you didn't forget to use the `--source_prefix` argument.
 
 For the aforementioned group of T5 models it's important to remember that if you switch to a different language pair, make sure to adjust the source and target values in all 3 language-specific command line argument: `--source_lang`, `--target_lang` and `--source_prefix`.
