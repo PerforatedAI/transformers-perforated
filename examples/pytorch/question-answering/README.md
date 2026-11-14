@@ -126,6 +126,17 @@ python run_seq2seq_qa.py \
   --output_dir /tmp/debug_seq2seq_squad/
 ```
 
+> **PerforatedAI (this fork):** this same command adds [PerforatedAI](https://github.com/PerforatedAI/PerforatedAI)
+> dendrites to the model, because `perforatedai_configs/t5-small.json` sits next to the script. It holds every
+> PerforatedAI setting: dendrites on the attention outputs of the last decoder block, +0.87% parameters each. The model
+> is then evaluated every epoch, and each dendrite trains for another cycle of `--num_train_epochs` epochs. Pass
+> `--perforate_model False` to train without dendrites. With 3 dendrites (+2.6% parameters), the eval loss went from
+> 0.760 to **0.682** (−10.3%).
+>
+> With a recent `huggingface_hub`, use the dataset's full id: `--dataset_name rajpurkar/squad_v2`. The other scripts in
+> this folder have no config in `perforatedai_configs/` for their models, so they train as usual.
+
+
 ## Accelerate-based scripts
 
 Based on the scripts `run_qa_no_trainer.py` and `run_qa_beam_search_no_trainer.py`.

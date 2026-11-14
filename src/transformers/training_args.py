@@ -347,12 +347,16 @@ class TrainingArguments:
 
         > PerforatedAI
 
-        perforate_model (`bool`, *optional*, defaults to `False`):
+        perforate_model (`bool`, *optional*):
             Whether to add [PerforatedAI](https://github.com/PerforatedAI/PerforatedAI) dendrites to the model.
             Training then runs in cycles of `num_train_epochs` epochs, each adding one dendrite and restarting the
-            learning rate schedule, until PerforatedAI ends it. Requires the `perforatedai` package.
+            learning rate schedule, until PerforatedAI ends it. Requires the `perforatedai` package. The default,
+            `None`, perforates the model when `perforated_config_file` is set or when the folder of the running
+            script has `perforatedai_configs/<model name>.json` (for example `t5-small.json` for
+            `google-t5/t5-small`), and trains normally otherwise. `False` never perforates.
         perforated_config_file (`str`, *optional*):
-            PerforatedAI config JSON with the perforation targets and other PerforatedAI settings.
+            PerforatedAI config JSON with the perforation targets and other PerforatedAI settings. Defaults to
+            `perforatedai_configs/<model name>.json` in the folder of the running script, if it exists.
         perforated_dendrite_lr_multiplier (`float`, *optional*):
             Learning rate of the dendrite parameters as a multiple of `learning_rate`. A dendrite's output weights
             start at 0, so at a fine-tuning learning rate they barely move. Overrides PerforatedAI's
@@ -432,11 +436,13 @@ class TrainingArguments:
 
         > Evaluation
 
-        eval_strategy (`str` or [`~trainer_utils.IntervalStrategy`], *optional*, defaults to `"no"`):
+        eval_strategy (`str` or [`~trainer_utils.IntervalStrategy`], *optional*):
             When to run evaluation. Options:
             - `"no"`: No evaluation during training
             - `"steps"`: Evaluate every `eval_steps`
             - `"epoch"`: Evaluate at the end of each epoch
+            Defaults to `"epoch"` when the model is perforated (PerforatedAI scores every epoch) and to `"no"`
+            otherwise.
         eval_steps (`int` or `float`, *optional*):
             Number of update steps between two evaluations if `eval_strategy="steps"`. Will default to the same
             value as `logging_steps` if not set. Should be an integer or a float in range `[0,1)`. If smaller than 1,
@@ -970,15 +976,17 @@ class TrainingArguments:
     )
 
     # --- PerforatedAI ---
-    perforate_model: bool = field(
-        default=False,
+    perforate_model: bool | None = field(
+        default=None,
         metadata={
-            "help": "Add PerforatedAI dendrites to the model. Training runs in cycles of `num_train_epochs` epochs, each adding one dendrite, until PerforatedAI ends it. Requires `perforatedai`."
+            "help": "Add PerforatedAI dendrites to the model. Training runs in cycles of `num_train_epochs` epochs, each adding one dendrite, until PerforatedAI ends it. Requires `perforatedai`. By default, perforates when `perforated_config_file` is set or the running script's folder has `perforatedai_configs/<model name>.json`; `False` never perforates."
         },
     )
     perforated_config_file: str | None = field(
         default=None,
-        metadata={"help": "PerforatedAI config JSON with the perforation targets and other PerforatedAI settings."},
+        metadata={
+            "help": "PerforatedAI config JSON with the perforation targets and other PerforatedAI settings. Defaults to `perforatedai_configs/<model name>.json` in the running script's folder, if it exists."
+        },
     )
     perforated_dendrite_lr_multiplier: float | None = field(
         default=None,
@@ -1109,9 +1117,11 @@ class TrainingArguments:
     )
 
     # --- Evaluation ---
-    eval_strategy: IntervalStrategy | str = field(
-        default="no",
-        metadata={"help": "When to run evaluation. Options: 'no', 'steps', 'epoch'."},
+    eval_strategy: IntervalStrategy | str | None = field(
+        default=None,
+        metadata={
+            "help": "When to run evaluation. Options: 'no', 'steps', 'epoch'. Defaults to 'epoch' when the model is perforated and 'no' otherwise."
+        },
     )
     eval_steps: float | None = field(
         default=None,
@@ -1546,6 +1556,11 @@ class TrainingArguments:
             self.include_num_input_tokens_seen = "all" if self.include_num_input_tokens_seen else "no"
 
         # ── 2. Enum / Type Conversions ──
+        # An unset eval_strategy means "epoch" when the model is perforated (PerforatedAI scores every epoch) and "no"
+        # otherwise. With perforate_model=None that is known only once the Trainer has the model, so it resolves then.
+        self._eval_strategy_unset = self.eval_strategy is None
+        if self.eval_strategy is None:
+            self.eval_strategy = "epoch" if self.perforate_model else "no"
         self.eval_strategy = IntervalStrategy(self.eval_strategy)
         self.logging_strategy = IntervalStrategy(self.logging_strategy)
         self.save_strategy = SaveStrategy(self.save_strategy)

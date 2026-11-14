@@ -70,7 +70,7 @@ from .integrations.fsdp import get_fsdp_ckpt_kwargs, update_fsdp_plugin_peft
 from .integrations.liger import apply_liger_kernel
 from .integrations.neftune import activate_neftune, deactivate_neftune
 from .integrations.peft import MIN_PEFT_VERSION
-from .integrations.perforatedai import PerforatedAICycleCallback, setup_perforatedai
+from .integrations.perforatedai import PerforatedAICycleCallback, resolve_perforation, setup_perforatedai
 from .integrations.tpu import save_tpu_checkpoint, tpu_spmd_dataloader, wrap_model_xla_fsdp
 from .loss.loss_utils import LOSS_MAPPING, ForCausalLMLoss
 from .modelcard import TrainingSummary
@@ -409,13 +409,8 @@ class Trainer:
             args = TrainingArguments(output_dir=output_dir)
         self.args = args
         self.compute_loss_func = compute_loss_func
-        self.perforating_model = args.perforate_model
-        if self.perforating_model and not _PAI_AVAILABLE:
+        if args.perforate_model and not _PAI_AVAILABLE:
             raise ImportError("`perforate_model=True` requires the `perforatedai` package: `pip install perforatedai`")
-
-        # When using PerforatedAI, disable automatic saving to avoid conflicts
-        if self.perforating_model:
-            self.args.save_strategy = SaveStrategy.NO
         # Seed must be set before instantiating the model when using model
         enable_full_determinism(self.args.seed) if self.args.full_determinism else set_seed(self.args.seed)
 
@@ -456,7 +451,11 @@ class Trainer:
 
         validate_quantization_for_training(model)
 
+        # perforate_model=None perforates when the running script has a PerforatedAI config for this model.
+        self.perforating_model = resolve_perforation(model, self.args, eval_dataset, _PAI_AVAILABLE)
         if self.perforating_model:
+            # When using PerforatedAI, disable automatic saving to avoid conflicts
+            self.args.save_strategy = SaveStrategy.NO
             model = setup_perforatedai(model, self.args)
 
         # ---- 4. Distributed strategy ------------------------------------------------
