@@ -19,12 +19,62 @@ https://github.com/PerforatedAI/PerforatedAI
 
 import datetime
 import os
+import sys
 
 from ..trainer_callback import TrainerCallback
+from ..trainer_utils import IntervalStrategy
 from ..utils import logging
 
 
 logger = logging.get_logger(__name__)
+
+
+def default_config_file(model) -> str | None:
+    """`perforatedai_configs/<model name>.json` in the folder of the running script, if that file exists."""
+    script = sys.argv[0] if sys.argv else ""
+    name = getattr(model, "name_or_path", None) or getattr(getattr(model, "config", None), "_name_or_path", None)
+    if not script or not name or not os.path.isfile(script):
+        return None
+    config = os.path.join(
+        os.path.dirname(os.path.abspath(script)),
+        "perforatedai_configs",
+        f"{os.path.basename(os.path.normpath(name))}.json",
+    )
+    return config if os.path.isfile(config) else None
+
+
+def resolve_perforation(model, args, eval_dataset, pai_available) -> bool:
+    """
+    Decides whether the Trainer perforates `model` and fills in the settings that follow from it.
+
+    `args.perforate_model=None` perforates when a config file is set or found by [`default_config_file`] and the
+    Trainer has an eval dataset to score the cycles with. An `eval_strategy` the user left unset becomes `"epoch"`;
+    one set to anything else is an error, because PAI scores the model after every epoch.
+    """
+    if args.perforate_model is False:
+        return False
+    config = args.perforated_config_file or default_config_file(model)
+    if args.perforate_model is None:
+        if config is None or not pai_available:
+            args.perforate_model = False
+            return False
+        if eval_dataset is None:
+            logger.warning(f"Not perforating the model with {config}: PerforatedAI needs an eval dataset.")
+            args.perforate_model = False
+            return False
+        logger.info(f"Perforating the model with {config}. Pass `--perforate_model False` to train it without.")
+        args.perforate_model = True
+    args.perforated_config_file = config
+    if getattr(args, "_eval_strategy_unset", False):
+        args.eval_strategy = IntervalStrategy.EPOCH
+        args.do_eval = True
+    if args.perforated_switch_on_schedule_end and (
+        args.eval_strategy != IntervalStrategy.EPOCH or not float(args.num_train_epochs).is_integer()
+    ):
+        raise ValueError(
+            "`perforated_switch_on_schedule_end` requires `eval_strategy='epoch'` and an integer `num_train_epochs`"
+        )
+    return True
 
 
 def is_perforated(model) -> bool:

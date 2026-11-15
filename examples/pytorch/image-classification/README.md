@@ -65,6 +65,46 @@ Note that you can replace the model and dataset by simply setting the `model_nam
 
 > If your model classification head dimensions do not fit the number of labels in the dataset, you can specify `--ignore_mismatched_sizes` to adapt it.
 
+#### ResNet-18
+
+The same recipe with [ResNet-18](https://huggingface.co/microsoft/resnet-18). Its ImageNet head has 1000 classes, so
+`--ignore_mismatched_sizes` replaces it with a 3-class one:
+
+```bash
+python run_image_classification.py \
+    --model_name_or_path microsoft/resnet-18 \
+    --ignore_mismatched_sizes \
+    --dataset_name AI-Lab-Makerere/beans \
+    --output_dir ./beans_resnet18_outputs/ \
+    --remove_unused_columns False \
+    --label_column_name labels \
+    --do_train \
+    --do_eval \
+    --learning_rate 2e-5 \
+    --num_train_epochs 5 \
+    --per_device_train_batch_size 8 \
+    --per_device_eval_batch_size 8 \
+    --logging_strategy steps \
+    --logging_steps 10 \
+    --eval_strategy epoch \
+    --save_strategy epoch \
+    --load_best_model_at_end True \
+    --save_total_limit 3 \
+    --seed 1337
+```
+
+> **PerforatedAI (this fork):** this command adds [PerforatedAI](https://github.com/PerforatedAI/PerforatedAI)
+> dendrites to the model, because `perforatedai_configs/resnet-18.json` sits next to the script. It holds every
+> PerforatedAI setting: up to 5 dendrites on the classification head, +0.014% parameters each. Each dendrite trains
+> for another cycle of `--num_train_epochs` epochs. Pass `--perforate_model False` to train without dendrites. The ViT
+> command above has no config in `perforatedai_configs/`, so it trains as usual.
+>
+> | | Without dendrites | With 5 dendrites (+0.07% parameters) |
+> |---|---|---|
+> | Validation accuracy (133 images) | 96.24% | **98.50%** |
+> | Test accuracy (128 images) | 93.75% | **95.31%** |
+> | Test loss | 0.185 | **0.111** |
+
 ### Using your own data
 
 To use your own dataset, there are 2 ways:
