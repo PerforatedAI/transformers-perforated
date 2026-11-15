@@ -412,6 +412,9 @@ class Trainer:
         self.perforating_model = args.perforate_model
         if self.perforating_model and not _PAI_AVAILABLE:
             raise ImportError("`perforate_model=True` requires the `perforatedai` package: `pip install perforatedai`")
+        # Counts PerforatedAI restructures, so that `perforated_restructure_lr_*_multiplier` applies
+        # only to the optimizers built after one. The first cycle then matches an unperforated run.
+        self._perforated_restructures = 0
 
         # When using PerforatedAI, disable automatic saving to avoid conflicts
         if self.perforating_model:
@@ -1207,10 +1210,23 @@ class Trainer:
             if self.perforating_model:
                 from perforatedai import utils_perforatedai as UPA
 
+                base_lr = optimizer_kwargs.get("lr", self.args.learning_rate)
+                # PAI restarts the learning rate schedule at every restructure, so by default a
+                # converged model is retrained from the full learning rate, which can undo its
+                # convergence. Scale the base learning rate by the multiplier for the mode being
+                # entered, before the dendrite groups are split off below, so that dendrites end up
+                # at base_lr * restructure multiplier * dendrite_lr_multiplier.
+                restructure_multiplier = self._perforated_restructure_lr_multiplier()
+                if restructure_multiplier != 1.0:
+                    base_lr = base_lr * restructure_multiplier
+                    optimizer_kwargs["lr"] = base_lr
+                    # Groups that carry their own learning rate are scaled too, so a custom grouping
+                    # keeps its relative rates.
+                    for group in optimizer_grouped_parameters:
+                        if isinstance(group, dict) and group.get("lr") is not None:
+                            group["lr"] = group["lr"] * restructure_multiplier
                 # Moves dendrite parameters into their own groups, trained at PAI's `dendrite_lr_multiplier` times lr.
-                optimizer_grouped_parameters = UPA.get_parameter_groups(
-                    optimizer_grouped_parameters, optimizer_kwargs.get("lr", self.args.learning_rate)
-                )
+                optimizer_grouped_parameters = UPA.get_parameter_groups(optimizer_grouped_parameters, base_lr)
 
             # Check if this is a factory (for complex optimizers like Muon, Dion)
             # Factories are instantiated first, then called with (opt_model, **kwargs)
@@ -2262,6 +2278,9 @@ class Trainer:
 
                 model = self.model
                 if restructured:
+                    # Counted before create_optimizer below, so that the new optimizer picks up
+                    # `perforated_restructure_lr_*_multiplier` for the mode just switched into.
+                    self._perforated_restructures += 1
                     self._move_model_to_device(self.model, self.args.device)
                     self.optimizer = None
                     self.lr_scheduler = None
@@ -2718,6 +2737,29 @@ class Trainer:
 
         input_tokens = torch.as_tensor(input_tokens, device=self.args.device, dtype=torch.int64)
         self.state.num_input_tokens_seen += self.accelerator.gather(input_tokens).sum().item()
+
+    def _perforated_restructure_lr_multiplier(self) -> float:
+        """
+        Learning rate multiplier for the PerforatedAI mode an optimizer is being built for.
+
+        PerforatedAI restarts the learning rate schedule at every restructure, so by default each
+        new cycle retrains from the full `learning_rate`. On an already converged model that undoes
+        the convergence, and the cycle can end below where it started. These multipliers let a run
+        continue at a fraction of the original rate instead, chosen per mode:
+        `perforated_restructure_lr_n_multiplier` for "n" mode, where the network and its integrated
+        dendrites train, and `perforated_restructure_lr_p_multiplier` for "p" mode, where candidate
+        dendrites train.
+
+        Returns 1.0 before the first restructure, so the first cycle matches an unperforated run and
+        stays comparable with a baseline. The dendrite parameters are scaled by this and then by
+        `dendrite_lr_multiplier` on top, so both multipliers apply to the original `learning_rate`.
+        """
+        if not self.perforating_model or self._perforated_restructures == 0:
+            return 1.0
+        mode = GPA.pai_tracker.member_vars.get("mode", "n")
+        if mode == "p":
+            return self.args.perforated_restructure_lr_p_multiplier
+        return self.args.perforated_restructure_lr_n_multiplier
 
     def _perforated_bypasses_grad_scaler(self) -> bool:
         """

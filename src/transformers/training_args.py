@@ -986,6 +986,18 @@ class TrainingArguments:
             "help": "Learning rate of the dendrite parameters as a multiple of `learning_rate`. Dendrite output weights start at 0, so at a fine-tuning learning rate they barely move. Overrides PerforatedAI's `dendrite_lr_multiplier`, which `perforated_config_file` can set and which defaults to 1.0."
         },
     )
+    perforated_restructure_lr_n_multiplier: float = field(
+        default=1.0,
+        metadata={
+            "help": "After a PerforatedAI restructure, train at this multiple of `learning_rate` while in n mode, where the network and its integrated dendrites train. The learning rate schedule restarts at every restructure, so at the default 1.0 an already converged model is retrained from the full learning rate, which can undo its convergence. The first cycle is never scaled, so it stays comparable with an unperforated baseline. Dendrite parameters are scaled by this and then by `perforated_dendrite_lr_multiplier` on top."
+        },
+    )
+    perforated_restructure_lr_p_multiplier: float = field(
+        default=1.0,
+        metadata={
+            "help": "The same as `perforated_restructure_lr_n_multiplier`, for p mode, where PerforatedAI trains candidate dendrites. Only perforated backpropagation has a separate p phase; without it every cycle is n mode."
+        },
+    )
     perforated_switch_on_schedule_end: bool = field(
         default=True,
         metadata={
