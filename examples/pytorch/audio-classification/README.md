@@ -103,6 +103,25 @@ On 4 V100 GPUs (16GB), this script should run in ~1 hour and yield accuracy of *
 
 👀 See the results here: [anton-l/wav2vec2-base-lang-id](https://huggingface.co/anton-l/wav2vec2-base-lang-id)
 
+> [!NOTE]
+> `--dataset_name common_language` no longer works. CommonLanguage is a script-based dataset,
+> which `datasets` has dropped, so every copy of it (`common_language`, `anton-l/common_language`
+> and `speechbrain/common_language`) fails to load with
+> `RuntimeError: Dataset scripts are no longer supported, but found common_language.py`. The Hub's
+> auto-converted parquet branch loads but contains metadata only: it has no `audio` column, and its
+> `path` column points at absolute paths on the machine that ran the conversion.
+>
+> `build_common_language.py` rebuilds the dataset locally from the archive in that same repo, as
+> parquet with the `audio` and `language` columns this example expects:
+>
+> ```bash
+> python build_common_language.py --output_dir ~/data/common_language
+> ```
+>
+> Then pass `--dataset_name ~/data/common_language` in place of `--dataset_name common_language`,
+> keeping `--audio_column_name audio --label_column_name language`. The download is 3.8 GB and the
+> parquet files reference the extracted `.wav` files, so the work directory has to be kept.
+
 ## Sharing your model on 🤗 Hub
 
 0. If you haven't already, [sign up](https://huggingface.co/join) for a 🤗 account
@@ -211,6 +230,27 @@ unperforated example for those same 15 epochs reaches the same accuracy more che
 therefore worth roughly what the extra epochs are worth, not more. Keyword Spotting is also close to saturated — at
 98.2% over 6,798 examples the entire table spans about 12 validation samples — so it is a good smoke test for the
 integration and a poor one for measuring how much dendrites help.
+
+### Lower the learning rate after each restructure
+
+PerforatedAI restarts the learning rate schedule every time it adds a dendrite, so by default each
+cycle retrains from the full `--learning_rate`. On a model that has already converged that undoes
+the convergence rather than building on it, and the cycle ends below where it started. On the
+Language Identification recipe above, whose `3e-4` is meant for fine-tuning from the pretrained
+checkpoint, a cycle that began at 0.8125 accuracy came back at 0.7500, with the training loss rising
+from 0.03 to 1.7 as the schedule warmed back up to `3e-4`.
+
+`--perforated_restructure_lr_n_multiplier` scales the learning rate of the cycles after a
+restructure, leaving the first cycle alone so that it still matches an unperforated baseline. The
+same recipe with `--perforated_restructure_lr_n_multiplier 0.1` improved every cycle instead:
+0.8011, 0.8111, 0.8212. `0.01` also improved but by less (0.8004 to 0.8091), so the multiplier can be
+set too low as well as too high. `--perforated_restructure_lr_p_multiplier` does the same for p mode,
+which only exists with perforated backpropagation. Dendrite parameters are scaled by whichever
+multiplier applies and then by `dendrite_lr_multiplier` on top, both relative to `--learning_rate`.
+
+Use these whenever a cycle ends below the one before it. That is the symptom of the restarted
+schedule being too hot for the model, not of the dendrites themselves: a new dendrite's output
+weights start at 0, so the network is unchanged at the moment it is added.
 
 ### Notes on the config
 
