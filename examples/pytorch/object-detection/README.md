@@ -65,6 +65,21 @@ python run_object_detection.py \
     --seed 1337
 ```
 
+> **PerforatedAI (this fork):** this same command adds [PerforatedAI](https://github.com/PerforatedAI/PerforatedAI)
+> dendrites to the model, because `perforatedai_configs/detr-resnet-50.json` sits next to the script. It holds every
+> PerforatedAI setting: up to 5 dendrites on the class and box prediction heads, +0.32% parameters each. Each dendrite
+> trains for another cycle of `--num_train_epochs` epochs. Pass `--perforate_model False` to train without dendrites.
+>
+> | | Without dendrites | With 3 dendrites (+0.97% parameters) |
+> |---|---|---|
+> | Validation mAP (best epoch) | 0.280 | **0.325** |
+> | Test mAP | 0.397 | **0.426** |
+>
+> With a recent `huggingface_hub`, use the dataset's full id: `--dataset_name rishitdagli/cppe-5`. With albumentations
+> 2.x, the script stops on 18 training boxes that lie outside their images. Both runs above used a copy of the dataset
+> without those boxes.
+
+
 > Note:  
 `--eval_do_concat_batches false` is required for correct evaluation of detection models;  
 `--ignore_mismatched_sizes true` is required to load detection model for finetuning with different number of classes.

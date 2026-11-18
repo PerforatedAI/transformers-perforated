@@ -123,6 +123,22 @@ python run_semantic_segmentation.py \
     --seed 1337
 ```
 
+> **PerforatedAI (this fork):** this same command adds [PerforatedAI](https://github.com/PerforatedAI/PerforatedAI)
+> dendrites to the model, because `perforatedai_configs/mit-b0.json` sits next to the script. It holds every
+> PerforatedAI setting: up to 5 dendrites on the decode head's classifier (+0.25% parameters each), with each cycle
+> picked by mean IoU. Each dendrite trains for another cycle of `--max_steps` steps. Pass `--perforate_model False` to
+> train without dendrites.
+>
+> | Mean IoU on the evaluation split | Without dendrites | With 5 dendrites (+1.24% parameters) |
+> |---|---|---|
+> | Separate runs | 0.279 | **0.353** |
+> | Same run, first cycle vs. last | 0.294 | **0.353** |
+>
+> The dataset has no validation split, so the script holds out 15% of the training images, and the split is not
+> seeded: each run is scored on different images. The second row compares cycles of one run, on the same images.
+> Both runs above dropped the `--push_to_hub` flags.
+
+
 The resulting model can be seen here: https://huggingface.co/nielsr/segformer-finetuned-sidewalk-10k-steps. The corresponding Weights and Biases report [here](https://wandb.ai/nielsrogge/huggingface/reports/SegFormer-fine-tuning--VmlldzoxODY5NTQ2). Note that it's always advised to check the original paper to know the details regarding training hyperparameters. E.g. from the SegFormer paper:
 
 > We trained the models using AdamW optimizer for 160K iterations on ADE20K, Cityscapes, and 80K iterations on COCO-Stuff. (...) We used a batch size of 16 for ADE20K and COCO-Stuff, and a batch size of 8 for Cityscapes. The learning rate was set to an initial value of 0.00006 and then used a “poly” LR schedule with factor 1.0 by default.

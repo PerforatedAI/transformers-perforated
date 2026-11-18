@@ -18,6 +18,7 @@ https://github.com/PerforatedAI/PerforatedAI
 """
 
 import datetime
+import math
 import os
 import sys
 
@@ -69,12 +70,29 @@ def resolve_perforation(model, args, eval_dataset, pai_available) -> bool:
         args.eval_strategy = IntervalStrategy.EPOCH
         args.do_eval = True
     if args.perforated_switch_on_schedule_end and (
-        args.eval_strategy != IntervalStrategy.EPOCH or not float(args.num_train_epochs).is_integer()
+        args.eval_strategy != IntervalStrategy.EPOCH
+        or (args.max_steps <= 0 and not float(args.num_train_epochs).is_integer())
     ):
         raise ValueError(
-            "`perforated_switch_on_schedule_end` requires `eval_strategy='epoch'` and an integer `num_train_epochs`"
+            "`perforated_switch_on_schedule_end` requires `eval_strategy='epoch'` and, without `max_steps`, an integer"
+            " `num_train_epochs`"
         )
     return True
+
+
+def set_cycle_length_from_max_steps(args, num_update_steps_per_epoch):
+    """
+    With `max_steps`, makes each PAI cycle last the `max_steps` steps of one LR schedule: PAI counts evaluations, one
+    per epoch, so the cycle ends at the first evaluation at or after `max_steps` steps.
+    """
+    if not (args.perforated_switch_on_schedule_end and args.max_steps > 0):
+        return
+    from perforatedai import globals_perforatedai as GPA
+
+    evaluations = math.ceil(args.max_steps / num_update_steps_per_epoch)
+    GPA.pc.set_n_fixed_switch_num(evaluations)
+    if GPA.pc.get_perforated_backpropagation():
+        GPA.pc.set_p_fixed_switch_num(evaluations)
 
 
 def is_perforated(model) -> bool:

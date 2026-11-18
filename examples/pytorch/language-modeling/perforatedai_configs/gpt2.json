@@ -1,0 +1,27 @@
+{
+  "configuration_confirmed": true,
+  "dendrite_lr_multiplier": 30,
+  "library_extra_scores": [
+    "train_loss"
+  ],
+  "library_extra_scores_without_graphing": [],
+  "max_dendrites": 5,
+  "no_extra_n_modes": true,
+  "perforated_backpropagation": false,
+  "testing_dendrite_capacity": false,
+  "module_ids_to_perforate": [
+    ".transformer.h.11.attn.c_proj"
+  ],
+  "module_names_to_perforate": [],
+  "module_names_to_track": [
+    "Conv1D",
+    "LayerNorm",
+    "Embedding",
+    "Linear"
+  ],
+  "output_dimensions": [
+    -1,
+    -1,
+    0
+  ]
+}
