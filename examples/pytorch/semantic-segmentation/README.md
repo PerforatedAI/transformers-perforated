@@ -129,14 +129,14 @@ python run_semantic_segmentation.py \
 > picked by mean IoU. Each dendrite trains for another cycle of `--max_steps` steps. Pass `--perforate_model False` to
 > train without dendrites.
 >
-> | Mean IoU on the evaluation split | Without dendrites | With 5 dendrites (+1.24% parameters) |
-> |---|---|---|
-> | Separate runs | 0.279 | **0.353** |
-> | Same run, first cycle vs. last | 0.294 | **0.353** |
+> | Mean IoU on the evaluation split | Without dendrites | Perforated run, first cycle | With 5 dendrites (+1.24% parameters) |
+> |---|---|---|---|
+> | First pair of runs | 0.279 | 0.294 | **0.353** |
+> | Second pair of runs | 0.294 | 0.314 | **0.398** |
 >
 > The dataset has no validation split, so the script holds out 15% of the training images, and the split is not
-> seeded: each run is scored on different images. The second row compares cycles of one run, on the same images.
-> Both runs above dropped the `--push_to_hub` flags.
+> seeded: each run is scored on different images. The first cycle of a perforated run is the same recipe without
+> dendrites, scored on the same images as its last cycle. All runs above dropped the `--push_to_hub` flags.
 
 
 The resulting model can be seen here: https://huggingface.co/nielsr/segformer-finetuned-sidewalk-10k-steps. The corresponding Weights and Biases report [here](https://wandb.ai/nielsrogge/huggingface/reports/SegFormer-fine-tuning--VmlldzoxODY5NTQ2). Note that it's always advised to check the original paper to know the details regarding training hyperparameters. E.g. from the SegFormer paper:
