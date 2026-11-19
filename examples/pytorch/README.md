@@ -17,6 +17,53 @@ limitations under the License.
 
 This folder contains actively maintained examples of use of 🤗 Transformers using the PyTorch backend, organized by ML task.
 
+## PerforatedAI (this fork)
+
+This fork's `Trainer` can add [PerforatedAI](https://github.com/PerforatedAI/PerforatedAI) artificial dendrites to a
+model. A dendrite is a copy of a chosen module, such as a classification head, with its own weights. Its output goes
+through a nonlinearity and is added to the module's output through weights that start at zero, so a new dendrite
+does not change the model until it has trained.
+
+Training runs in cycles. The first cycle is the example's own recipe: its `--num_train_epochs` epochs or its
+`--max_steps` steps. After each cycle, PerforatedAI adds a dendrite to each chosen module and runs the learning rate
+schedule again. It scores the model after every epoch, by eval loss or by a metric that the config names, and keeps
+the best model of all cycles. Training ends when new dendrites stop improving the best score by at least 0.1%
+(`--perforated_improvement_threshold`), or when the config's maximum number of dendrites is reached.
+
+**Running an example.** Install the library with `pip install perforatedai` and run the example's README command
+unchanged. The fork perforates the model on its own when the script's folder has
+`perforatedai_configs/<model name>.json`, where the model name is the last part of `--model_name_or_path`. That JSON
+holds every PerforatedAI setting. Pass `--perforate_model False` to run the plain example, or
+`--perforated_config_file` to use another JSON. Examples without a config train as usual.
+
+**How a perforated run differs from the plain one:**
+- It takes longer: each dendrite adds one more run of the recipe.
+- It evaluates after every epoch. Setting `--eval_strategy` to anything else is an error while perforating.
+- The `Trainer` saves no checkpoints. PerforatedAI saves its best model and training graphs in a folder named after
+  `--output_dir`, in the working directory.
+- The final model is slightly larger, by the parameters of the dendrites it kept.
+- Part of each gain comes from the extra training cycles, which the plain run does not get. On some examples, such
+  as ResNet-18 on beans and BERT on Reuters, that is likely most of it.
+
+**Examples with a config.** Each result compares the README command with and without dendrites. The linked README
+has the command, any changes it needed and the details of each comparison.
+
+| Example | Script and model | Metric | Without dendrites | With dendrites | Added parameters |
+|---|---|---|---|---|---|
+| [object-detection](object-detection/README.md) | `run_object_detection.py`, `facebook/detr-resnet-50` | CPPE-5 test mAP | 0.397 | **0.426** | +0.97% |
+| [semantic-segmentation](semantic-segmentation/README.md) | `run_semantic_segmentation.py`, `nvidia/mit-b0` | sidewalk mean IoU | 0.279 | **0.353** | +1.24% |
+| [image-classification](image-classification/README.md) | `run_image_classification.py`, `microsoft/resnet-18` | beans test accuracy | 93.75% | **95.31%** | +0.07% |
+| [audio-classification](audio-classification/README.md) | `run_audio_classification.py`, `facebook/wav2vec2-base` | SUPERB keyword spotting accuracy | 98.24% | **98.42%** | +0.21–0.42% |
+| [text-classification](text-classification/README.md) | `run_glue.py`, `google-bert/bert-base-cased` | MRPC accuracy | 83.82% | **86.03%** | +0.004% |
+| [text-classification](text-classification/README.md) | `run_classification.py`, `google-bert/bert-base-uncased` | Reuters-21578 micro F1 | 0.716 | **0.849** | +0.42% |
+| [summarization](summarization/README.md) | `run_summarization.py`, `google-t5/t5-small` | CNN/DailyMail test perplexity | 5.16 | **4.96** | +4.3% |
+| [question-answering](question-answering/README.md) | `run_seq2seq_qa.py`, `google-t5/t5-small` | SQuAD v2 eval loss | 0.760 | **0.682** | +2.6% |
+| [language-modeling](language-modeling/README.md) | `run_fim.py`, `gpt2` | WikiText-2 perplexity | 24.68 | **24.09** | +0.48% |
+
+The GPT-2 config also applies to the `run_clm.py` GPT-2 command, where perplexity drops 0.5% for +0.48%
+parameters. [`language-modeling/PERFORATED_README.md`](language-modeling/PERFORATED_README.md) covers BERT masked
+language modeling from bert-mini to bert-large, with configs passed through `--perforated_config_file`.
+
 ## The Big Table of Tasks
 
 Here is the list of all our examples:
