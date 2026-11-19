@@ -38,7 +38,7 @@ Here we show how to fine-tune a Vision Transformer (`ViT`) on the [beans](https:
 
 ```bash
 python run_image_classification.py \
-    --dataset_name beans \
+    --dataset_name AI-Lab-Makerere/beans \
     --output_dir ./beans_outputs/ \
     --remove_unused_columns False \
     --label_column_name labels \

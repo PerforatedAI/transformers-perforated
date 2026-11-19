@@ -83,7 +83,7 @@ The following example fine-tunes BERT on the `imdb` dataset hosted on our [hub](
 ```bash
 python run_glue.py \
   --model_name_or_path google-bert/bert-base-cased \
-  --dataset_name imdb  \
+  --dataset_name stanfordnlp/imdb  \
   --do_train \
   --do_predict \
   --max_seq_length 128 \

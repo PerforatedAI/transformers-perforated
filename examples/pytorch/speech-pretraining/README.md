@@ -59,7 +59,7 @@ per device, consider reducing `--batch_size` and/or the `--max_duration_in_secon
 
 ```bash
 accelerate launch run_wav2vec2_pretraining_no_trainer.py \
-	--dataset_name="librispeech_asr" \
+	--dataset_name="openslr/librispeech_asr" \
 	--dataset_config_names clean clean \
 	--dataset_split_names validation test \
 	--model_name_or_path="patrickvonplaten/wav2vec2-base-v2" \
@@ -92,7 +92,7 @@ on [librispeech_asr](https://huggingface.co/datasets/librispeech_asr), the follo
 
 ```bash
 accelerate launch run_wav2vec2_pretraining_no_trainer.py \
-	--dataset_name=librispeech_asr \
+	--dataset_name=openslr/librispeech_asr \
 	--dataset_config_names clean clean other \
 	--dataset_split_names train.100 train.360 train.500 \
 	--model_name_or_path="patrickvonplaten/wav2vec2-base-v2" \
@@ -130,7 +130,7 @@ on [librispeech_asr](https://huggingface.co/datasets/librispeech_asr), the follo
 
 ```bash
 accelerate launch run_wav2vec2_pretraining_no_trainer.py \
-	--dataset_name=librispeech_asr \
+	--dataset_name=openslr/librispeech_asr \
 	--dataset_config_names clean clean other \
 	--dataset_split_names train.100 train.360 train.500 \
 	--output_dir=./test \

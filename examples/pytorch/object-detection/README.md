@@ -36,7 +36,7 @@ Here we show how to fine-tune a [DETR](https://huggingface.co/facebook/detr-resn
 ```bash
 python run_object_detection.py \
     --model_name_or_path facebook/detr-resnet-50 \
-    --dataset_name cppe-5 \
+    --dataset_name rishitdagli/cppe-5 \
     --do_train true \
     --do_eval true \
     --output_dir detr-finetuned-cppe-5-10k-steps \
@@ -118,7 +118,7 @@ that will check everything is ready for training. Finally, you can launch traini
 ```bash
 accelerate launch run_object_detection_no_trainer.py \
     --model_name_or_path "facebook/detr-resnet-50" \
-    --dataset_name cppe-5 \
+    --dataset_name rishitdagli/cppe-5 \
     --output_dir "detr-resnet-50-finetuned" \
     --num_train_epochs 100 \
     --image_square_size 600 \

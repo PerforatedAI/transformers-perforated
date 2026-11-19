@@ -153,7 +153,7 @@ One can use the following command to pre-train a `ViTMAEForPreTraining` model fr
 
 ```bash
 python run_mae.py \
-    --dataset_name cifar10 \
+    --dataset_name uoft-cs/cifar10 \
     --output_dir ./vit-mae-demo \
     --remove_unused_columns False \
     --label_names pixel_values \

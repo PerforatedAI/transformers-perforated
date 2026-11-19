@@ -282,7 +282,7 @@ Now, let's run an example and upload it to the Hub under `wav2vec2-common_voice-
 
 ```sh
 python run_speech_recognition_ctc.py \
-	--dataset_name="common_voice" \
+	--dataset_name="legacy-datasets/common_voice" \
 	--model_name_or_path="facebook/mms-1b-all" \
 	--dataset_config_name="tr" \
 	--output_dir="./wav2vec2-common_voice-tr-mms-demo" \
@@ -318,7 +318,7 @@ the adapter weights in the same model repo, you can run:
 
 ```sh
 python run_speech_recognition_ctc.py \
-	--dataset_name="common_voice" \
+	--dataset_name="legacy-datasets/common_voice" \
 	--model_name_or_path="facebook/mms-1b-all" \
 	--dataset_config_name="sw" \
 	--output_dir="./wav2vec2-common_voice-tr-mms-demo" \
@@ -524,7 +524,7 @@ The following command shows how to fine-tune [XLSR-Wav2Vec2](https://huggingface
 
 ```bash
 python run_speech_recognition_seq2seq.py \
-	--dataset_name="librispeech_asr" \
+	--dataset_name="openslr/librispeech_asr" \
 	--model_name_or_path="./" \
 	--dataset_config_name="clean" \
 	--train_split_name="train.100" \
@@ -565,7 +565,7 @@ The following command shows how to fine-tune [XLSR-Wav2Vec2](https://huggingface
 ```bash
 torchrun \
  	--nproc_per_node 8 run_speech_recognition_seq2seq.py \
-	--dataset_name="librispeech_asr" \
+	--dataset_name="openslr/librispeech_asr" \
 	--model_name_or_path="./" \
 	--dataset_config_name="clean" \
 	--train_split_name="train.100" \

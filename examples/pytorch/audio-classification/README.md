@@ -31,7 +31,7 @@ The following command shows how to fine-tune [wav2vec2-base](https://huggingface
 ```bash
 python run_audio_classification.py \
     --model_name_or_path facebook/wav2vec2-base \
-    --dataset_name superb \
+    --dataset_name s3prl/superb \
     --dataset_config_name ks \
     --output_dir wav2vec2-base-ft-keyword-spotting \
     --remove_unused_columns False \
@@ -71,7 +71,7 @@ The following command shows how to fine-tune [wav2vec2-base](https://huggingface
 ```bash
 python run_audio_classification.py \
     --model_name_or_path facebook/wav2vec2-base \
-    --dataset_name common_language \
+    --dataset_name regisss/common_language \
     --audio_column_name audio \
     --label_column_name language \
     --output_dir wav2vec2-base-lang-id \
@@ -104,23 +104,9 @@ On 4 V100 GPUs (16GB), this script should run in ~1 hour and yield accuracy of *
 👀 See the results here: [anton-l/wav2vec2-base-lang-id](https://huggingface.co/anton-l/wav2vec2-base-lang-id)
 
 > [!NOTE]
-> `--dataset_name common_language` no longer works. CommonLanguage is a script-based dataset,
-> which `datasets` has dropped, so every copy of it (`common_language`, `anton-l/common_language`
-> and `speechbrain/common_language`) fails to load with
-> `RuntimeError: Dataset scripts are no longer supported, but found common_language.py`. The Hub's
-> auto-converted parquet branch loads but contains metadata only: it has no `audio` column, and its
-> `path` column points at absolute paths on the machine that ran the conversion.
->
-> `build_common_language.py` rebuilds the dataset locally from the archive in that same repo, as
-> parquet with the `audio` and `language` columns this example expects:
->
-> ```bash
-> python build_common_language.py --output_dir ~/data/common_language
-> ```
->
-> Then pass `--dataset_name ~/data/common_language` in place of `--dataset_name common_language`,
-> keeping `--audio_column_name audio --label_column_name language`. The download is 3.8 GB and the
-> parquet files reference the extracted `.wav` files, so the work directory has to be kept.
+> The original `common_language` is a loading-script dataset, which `datasets` no longer runs, so
+> the command above uses `regisss/common_language` instead: the same 22,194 / 5,888 / 5,963 splits
+> over 45 languages, with an `audio` column and a `language` class label.
 
 ## Sharing your model on 🤗 Hub
 
