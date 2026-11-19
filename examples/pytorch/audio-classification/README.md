@@ -166,11 +166,10 @@ It has been verified that the script works for the following datasets:
 
 ## PerforatedAI dendrites
 
-`run_audio_classification_perforatedai.py` is a copy of `run_audio_classification.py` that adds
-[PerforatedAI](https://github.com/PerforatedAI/PerforatedAI) dendrites to the model. The only difference between the
-two files is a six-line block that sets `perforate_model` and points at
-`perforatedai_configs/audio_classification.json`; every PerforatedAI setting lives in that JSON, and any key left out
-of it keeps its library default. Both can be overridden on the command line.
+`run_audio_classification.py` adds [PerforatedAI](https://github.com/PerforatedAI/PerforatedAI) dendrites by itself
+when `perforatedai_configs/` holds a config named after the model being trained, so the Keyword Spotting command
+below picks up `perforatedai_configs/wav2vec2-base.json`. Every PerforatedAI setting lives in that JSON, and any key
+left out of it keeps its library default; pass `--perforate_model False` to train without dendrites.
 
 Install the library with `pip install perforatedai`. Dendrites are then trained by gradient descent. The separate
 `perforatedbp` package enables Perforated Backpropagation instead; it needs a license, and the example works without
@@ -179,7 +178,7 @@ it.
 Run exactly the Keyword Spotting command from [Single-GPU](#single-gpu) above, with the script name swapped:
 
 ```bash
-python run_audio_classification_perforatedai.py \
+python run_audio_classification.py \
     --model_name_or_path facebook/wav2vec2-base \
     --dataset_name s3prl/superb \
     --dataset_config_name ks \
@@ -216,9 +215,9 @@ Accuracy is `eval_accuracy` on the 6,798-example validation split, mean ± sampl
 
 | Run | Seeds | Accuracy | Added parameters |
 |-----|-------|----------|------------------|
-| `run_audio_classification.py`, 5 epochs (the command above, unperforated) | 5 | 0.9824 ± 0.0010 | — |
-| `run_audio_classification_perforatedai.py`, 1–2 dendrites | 4 | 0.9842 ± 0.0008 | +0.21% to +0.42% |
-| `run_audio_classification.py`, 15 epochs | 5 | 0.9842 ± 0.0005 | — |
+| 5 epochs, `--perforate_model False` (the command above, unperforated) | 5 | 0.9824 ± 0.0010 | — |
+| 5 epochs, perforated, 1–2 dendrites | 4 | 0.9842 ± 0.0008 | +0.21% to +0.42% |
+| 15 epochs, `--perforate_model False` | 5 | 0.9842 ± 0.0005 | — |
 
 Per-seed perforated results were 0.9851 (2 dendrites), 0.9844, 0.9838 and 0.9832 (1 dendrite each). The best seed,
 0.9851, is higher than any unperforated run at any length.
@@ -254,7 +253,7 @@ weights start at 0, so the network is unchanged at the moment it is added.
 
 ### Notes on the config
 
-Two settings in `perforatedai_configs/audio_classification.json` are specific to this script:
+Two settings in `perforatedai_configs/wav2vec2-base.json` are specific to this script:
 
 - `module_ids_to_track` lists the seven `wav2vec2.feature_extractor.conv_layers.*.conv` modules. The script calls
   `model.freeze_feature_encoder()`, so those convolutions never receive a backward pass. Perforating them (they match
