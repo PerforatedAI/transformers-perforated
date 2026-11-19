@@ -1,0 +1,35 @@
+{
+  "configuration_confirmed": true,
+  "dendrite_lr_multiplier": 30,
+  "library_extra_scores": [
+    "train_loss",
+    "eval_loss"
+  ],
+  "library_extra_scores_without_graphing": [],
+  "max_dendrites": 5,
+  "module_ids_to_track": [
+    ".segformer",
+    ".decode_head.linear_projections.0",
+    ".decode_head.linear_projections.1",
+    ".decode_head.linear_projections.2",
+    ".decode_head.linear_projections.3",
+    ".decode_head.linear_fuse"
+  ],
+  "module_names_to_perforate": [
+    "Conv2d"
+  ],
+  "module_names_to_track": [
+    "BatchNorm2d"
+  ],
+  "no_extra_n_modes": true,
+  "output_dimensions": [
+    -1,
+    0,
+    -1,
+    -1
+  ],
+  "perforated_backpropagation": false,
+  "testing_dendrite_capacity": false,
+  "test_saves": false,
+  "library_validation_score": "eval_mean_iou"
+}

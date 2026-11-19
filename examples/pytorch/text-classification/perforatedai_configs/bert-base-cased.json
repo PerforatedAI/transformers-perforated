@@ -4,51 +4,21 @@
   "library_extra_scores": [
     "train_loss"
   ],
-  "library_extra_scores_without_graphing": [
-    "eval_loss"
-  ],
-  "library_validation_score": "eval_accuracy",
-  "max_dendrites": 6,
+  "library_extra_scores_without_graphing": [],
+  "max_dendrites": 5,
+  "no_extra_n_modes": true,
+  "perforated_backpropagation": false,
+  "testing_dendrite_capacity": false,
   "module_ids_to_track": [
-    ".bert.embeddings",
-    ".bert.encoder.layer.0",
-    ".bert.encoder.layer.1",
-    ".bert.encoder.layer.2",
-    ".bert.encoder.layer.3",
-    ".bert.encoder.layer.4",
-    ".bert.encoder.layer.5",
-    ".bert.encoder.layer.6",
-    ".bert.encoder.layer.7",
-    ".bert.encoder.layer.8",
-    ".bert.encoder.layer.9",
-    ".bert.encoder.layer.10"
+    ".bert"
   ],
   "module_names_to_perforate": [
     "Linear"
   ],
-  "module_names_to_track": [
-    "BertEmbeddings",
-    "Embedding",
-    "LayerNorm"
-  ],
-  "module_settings": {
-    ".bert.pooler.dense": {
-      "output_dimensions": [
-        -1,
-        0
-      ]
-    },
-    ".classifier": {
-      "output_dimensions": [
-        -1,
-        0
-      ]
-    }
-  },
   "output_dimensions": [
-    -1,
     -1,
     0
   ],
-  "testing_dendrite_capacity": false
+  "library_validation_score": "eval_accuracy",
+  "test_saves": false
 }

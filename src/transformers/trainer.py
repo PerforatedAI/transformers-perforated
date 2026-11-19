@@ -70,7 +70,12 @@ from .integrations.fsdp import get_fsdp_ckpt_kwargs, update_fsdp_plugin_peft
 from .integrations.liger import apply_liger_kernel
 from .integrations.neftune import activate_neftune, deactivate_neftune
 from .integrations.peft import MIN_PEFT_VERSION
-from .integrations.perforatedai import PerforatedAICycleCallback, resolve_perforation, setup_perforatedai
+from .integrations.perforatedai import (
+    PerforatedAICycleCallback,
+    resolve_perforation,
+    set_cycle_length_from_max_steps,
+    setup_perforatedai,
+)
 from .integrations.tpu import save_tpu_checkpoint, tpu_spmd_dataloader, wrap_model_xla_fsdp
 from .loss.loss_utils import LOSS_MAPPING, ForCausalLMLoss
 from .modelcard import TrainingSummary
@@ -1514,6 +1519,7 @@ class Trainer:
             original_max_steps = max_steps
             max_steps = num_update_steps_per_epoch * 100000000  # Effectively infinite
             self._scheduler_max_steps = original_max_steps  # Real steps for LR scheduler
+            set_cycle_length_from_max_steps(args, num_update_steps_per_epoch)
         else:
             self._scheduler_max_steps = max_steps
         self.max_steps = max_steps

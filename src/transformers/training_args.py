@@ -365,7 +365,8 @@ class TrainingArguments:
             Whether to add the next dendrite as soon as the learning rate schedule of `num_train_epochs` epochs ends,
             instead of continuing at learning rate 0 until PerforatedAI's own switch criterion is met. With
             perforated backpropagation, dendrite training also lasts one schedule. Overrides PerforatedAI's switch
-            mode and requires `eval_strategy="epoch"` and an integer `num_train_epochs`.
+            mode and requires `eval_strategy="epoch"` and an integer `num_train_epochs`. With `max_steps`, a
+            cycle is `max_steps` steps and ends at the first evaluation after them.
         perforated_improvement_threshold (`float`, *optional*, defaults to 0.001):
             With `perforated_switch_on_schedule_end`, training ends at the first cycle whose best validation score
             improves on the best of all previous cycles by less than this fraction.
@@ -1583,10 +1584,14 @@ class TrainingArguments:
         if (
             self.perforate_model
             and self.perforated_switch_on_schedule_end
-            and (self.eval_strategy != IntervalStrategy.EPOCH or not float(self.num_train_epochs).is_integer())
+            and (
+                self.eval_strategy != IntervalStrategy.EPOCH
+                or (self.max_steps <= 0 and not float(self.num_train_epochs).is_integer())
+            )
         ):
             raise ValueError(
-                "`perforated_switch_on_schedule_end` requires `eval_strategy='epoch'` and an integer `num_train_epochs`"
+                "`perforated_switch_on_schedule_end` requires `eval_strategy='epoch'` and, without `max_steps`, an"
+                " integer `num_train_epochs`"
             )
 
         if isinstance(self.debug, str):

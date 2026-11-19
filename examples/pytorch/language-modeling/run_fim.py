@@ -534,7 +534,7 @@ def main():
                 dim=0,
             )
     else:
-        original_embeddings = model.get_input_embeddings()
+        original_embeddings = model.get_input_embeddings().weight.data
         # Get the pre-expansion embeddings of the model and resize the embedding layer
         model.resize_token_embeddings(len(tokenizer), pad_to_multiple_of=pad_factor)
         embeddings = model.get_input_embeddings()

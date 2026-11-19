@@ -91,6 +91,19 @@ python run_fim.py \
     --output_dir /tmp/test-clm
 ```
 
+> **PerforatedAI (this fork):** this same command adds [PerforatedAI](https://github.com/PerforatedAI/PerforatedAI)
+> dendrites to the model, because `perforatedai_configs/gpt2.json` sits next to the script. It holds every PerforatedAI
+> setting: up to 5 dendrites on the last block's attention output projection (+0.48% parameters each). Each dendrite
+> trains for another cycle of `--num_train_epochs` epochs. Pass `--perforate_model False` to train without dendrites.
+>
+> | WikiText-2 validation | Without dendrites | With 1 dendrite (+0.48% parameters) |
+> |---|---|---|
+> | Perplexity | 24.68 | **24.09** (−2.4%) |
+>
+> With a recent `huggingface_hub`, use the dataset's full id: `--dataset_name Salesforce/wikitext`. The same JSON is
+> used by the `run_clm.py` GPT-2 command above, where perplexity drops 0.5% (21.05 to 20.94), about the parameters added.
+
+
 To run on your own training and validation files, use the following command:
 
 ```bash

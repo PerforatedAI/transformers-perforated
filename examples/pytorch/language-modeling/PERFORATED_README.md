@@ -74,7 +74,6 @@ python examples/pytorch/language-modeling/run_mlm.py \
     --max_eval_samples 5000 \
     --do_train \
     --do_eval \
-    --perforate_model \
     --perforated_config_file examples/pytorch/language-modeling/perforatedai_configs/bert_base.json \
     --output_dir ./output/bert-base-fineweb-edu-dendrites
 ```
@@ -121,8 +120,7 @@ For CNN/DailyMail, use `--dataset_name abisee/cnn_dailymail --dataset_config_nam
    python examples/pytorch/language-modeling/run_mlm.py $FINEWEB \
        --model_name_or_path ./output/bert-mini-fineweb-edu-trained \
        --tokenizer_name google/bert_uncased_L-4_H-256_A-4 \
-       --perforate_model \
-       --perforated_config_file examples/pytorch/language-modeling/perforatedai_configs/bert_mini.json \
+          --perforated_config_file examples/pytorch/language-modeling/perforatedai_configs/bert_mini.json \
        --perforated_improvement_threshold 0 \
        --output_dir ./output/bert-mini-fineweb-edu-dendrites
    ```
