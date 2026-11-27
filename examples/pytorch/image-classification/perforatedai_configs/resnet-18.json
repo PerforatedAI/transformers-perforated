@@ -5,6 +5,8 @@
     "train_loss"
   ],
   "library_extra_scores_without_graphing": [],
+  "library_validation_score": "eval_accuracy",
+  "max_dendrite_tries": 5,
   "max_dendrites": 5,
   "module_ids_to_track": [
     ".resnet"
