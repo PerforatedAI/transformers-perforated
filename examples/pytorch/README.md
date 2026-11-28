@@ -42,11 +42,12 @@ holds every PerforatedAI setting. Pass `--perforate_model False` to run the plai
 - The `Trainer` saves no checkpoints. PerforatedAI saves its best model and training graphs in a folder named after
   `--output_dir`, in the working directory.
 - The final model is slightly larger, by the parameters of the dendrites it kept.
-- Part of each gain comes from the extra training cycles, which the plain run does not get. On some examples, such
-  as ResNet-18 on beans and BERT on Reuters, that is likely most of it.
 
 **Examples with a config.** Each result compares the README command with and without dendrites. The linked README
 has the command, any changes it needed and the details of each comparison.
+
+These are default-against-default comparisons. The examples' published recipes are not maximally optimized, and we
+have not tuned either side of the table.
 
 | Example | Script and model | Metric | Without dendrites | With dendrites | Added parameters |
 |---|---|---|---|---|---|

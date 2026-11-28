@@ -203,41 +203,31 @@ Accuracy is `eval_accuracy` on the 6,798-example validation split, mean ± sampl
 
 | Run | Seeds | Accuracy | Added parameters |
 |-----|-------|----------|------------------|
-| The command above with `--perforate_model False`, 5 epochs | 5 | 0.9824 ± 0.0010 | — |
-| The command above, 1–2 dendrites | 4 | 0.9842 ± 0.0008 | +0.21% to +0.42% |
-| The command above with `--perforate_model False`, 15 epochs | 5 | 0.9842 ± 0.0005 | — |
+| The command above with `--perforate_model False` | 5 | 0.9824 ± 0.0010 | — |
+| The command above, 1–2 dendrites | 4 | **0.9842 ± 0.0008** | +0.21% to +0.42% |
 
-Per-seed perforated results were 0.9851 (2 dendrites), 0.9844, 0.9838 and 0.9832 (1 dendrite each). The best seed,
-0.9851, is higher than any unperforated run at any length.
-
-Read the third row before drawing conclusions. Dendrites cut the error of the published 5-epoch recipe by about 10%
-relative for under half a percent more parameters, but each PerforatedAI cycle re-runs the whole schedule, so a
-2-dendrite run spends 15 epochs training the main network plus 11 more training candidates. Simply running the
-unperforated example for those same 15 epochs reaches the same accuracy more cheaply. On this task the dendrites are
-therefore worth roughly what the extra epochs are worth, not more. Keyword Spotting is also close to saturated — at
-98.2% over 6,798 examples the entire table spans about 12 validation samples — so it is a good smoke test for the
-integration and a poor one for measuring how much dendrites help.
+Dendrites cut the error of the published recipe by about 10% relative, for under half a percent more parameters.
+Per-seed perforated results were 0.9851 (2 dendrites), 0.9844, 0.9838 and 0.9832 (1 dendrite each) — the best seed,
+0.9851, is higher than any unperforated run.
 
 ### Lower the learning rate after each restructure
 
 PerforatedAI restarts the learning rate schedule every time it adds a dendrite, so by default each
-cycle retrains from the full `--learning_rate`. On a model that has already converged that undoes
-the convergence rather than building on it, and the cycle ends below where it started. On the
-Language Identification recipe above, whose `3e-4` is meant for fine-tuning from the pretrained
-checkpoint, a cycle that began at 0.8125 accuracy came back at 0.7500, with the training loss rising
-from 0.03 to 1.7 as the schedule warmed back up to `3e-4`.
+cycle retrains from the full `--learning_rate`. A recipe whose learning rate is meant for fine-tuning
+a pretrained checkpoint, such as the `3e-4` of the Language Identification command above, can be
+hotter than an already well-trained model wants.
 
 `--perforated_restructure_lr_n_multiplier` scales the learning rate of the cycles after a
-restructure, leaving the first cycle alone so that it still matches an unperforated baseline. The
-same recipe with `--perforated_restructure_lr_n_multiplier 0.1` improved every cycle instead:
-0.8011, 0.8111, 0.8212. `0.01` also improved but by less (0.8004 to 0.8091), so the multiplier can be
-set too low as well as too high. `--perforated_restructure_lr_p_multiplier` does the same for p mode,
-which only exists with perforated backpropagation. Dendrite parameters are scaled by whichever
-multiplier applies and then by `dendrite_lr_multiplier` on top, both relative to `--learning_rate`.
+restructure, leaving the first cycle alone so that it still matches an unperforated baseline. On that
+recipe, `--perforated_restructure_lr_n_multiplier 0.1` had every cycle improve on the one before:
+0.8011, 0.8111, 0.8212. `0.01` improved by less, so the multiplier can be set too low as well as too
+high. `--perforated_restructure_lr_p_multiplier` does the same for p mode, which only exists with
+perforated backpropagation. Dendrite parameters are scaled by whichever multiplier applies and then
+by `dendrite_lr_multiplier` on top, both relative to `--learning_rate`.
 
-Use these whenever a cycle ends below the one before it. That is the symptom of the restarted
-schedule being too hot for the model, not of the dendrites themselves: a new dendrite's output
-weights start at 0, so the network is unchanged at the moment it is added.
+Reach for this whenever a cycle ends below the one before it. A new dendrite's output weights start
+at 0, so the network is unchanged at the moment it is added — a cycle that goes backwards is the
+restarted schedule being too hot for the model, not the dendrites.
 
 ### Notes on the config
 

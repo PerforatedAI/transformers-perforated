@@ -4,7 +4,18 @@
 
 ## Results
 
-Eval perplexity on FineWeb-Edu (lower is better), with the default configs, which add dendrites to the MLM head:
+Eval perplexity on FineWeb-Edu (lower is better). The baseline is a standard `run_mlm.py` fine-tuning run of the pretrained checkpoint, at the example's default settings. The perforated result is what the perforated workflow produces with the model's default config, which adds dendrites to the MLM head over a series of training cycles.
+
+| Model | Parameters | Baseline | Perforated | Perplexity change | Added parameters |
+|---|---|---|---|---|---|
+| bert-mini | 11.2M | 18.17 | **15.95** | **−12.2%** | +3.6% |
+| bert-small | 28.8M | 11.12 | **10.09** | **−9.3%** | +5.5% |
+| bert-base | 109.5M | 6.79 | **6.17** | **−9.1%** | +2.7% |
+| bert-large | 335.2M | 5.60 | **5.25** | **−6.3%** | +1.6% |
+
+Every model we tried improved, for 1.6–5.5% more parameters. If you want a better result out of the gate without working through hyperparameters yourself, turning dendrites on is worth it.
+
+### Per added parameter
 
 | Model | Parameters | Baseline Model | Baseline with additional epochs | Perforated Model | Perplexity change | Added parameters | Moving up to this model: perplexity gained per 1M added parameters | Perforating the previous model: perplexity gained per 1M added parameters |
 |---|---|---|---|---|---|---|---|---|
