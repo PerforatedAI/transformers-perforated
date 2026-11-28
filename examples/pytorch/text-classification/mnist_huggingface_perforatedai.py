@@ -1,18 +1,15 @@
 # Original Code from https://discuss.huggingface.co/t/how-to-train-mnist-with-trainer/64960
 
+import evaluate
+import numpy as np
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-import torch.optim as optim
-from torch.utils.data import DataLoader
-from torchvision import datasets, transforms
-from transformers import Trainer, TrainingArguments
-import numpy as np
-import evaluate
-
-
 from perforatedai import globals_perforatedai as GPA
 from perforatedai import utils_perforatedai as UPA
+from torchvision import datasets, transforms
+
+from transformers import Trainer, TrainingArguments
 
 
 GPA.pc.set_switch_mode(GPA.pc.DOING_HISTORY)
@@ -53,9 +50,7 @@ class BasicNet(nn.Module):
 
 
 device = "cuda"
-transform = transforms.Compose(
-    [transforms.ToTensor(), transforms.Normalize((0.1307), (0.3081))]
-)
+transform = transforms.Compose([transforms.ToTensor(), transforms.Normalize((0.1307), (0.3081))])
 
 train_dset = datasets.MNIST("data", train=True, download=True, transform=transform)
 test_dset = datasets.MNIST("data", train=False, transform=transform)
@@ -77,6 +72,9 @@ training_args = TrainingArguments(
     eval_strategy="epoch",
     remove_unused_columns=False,
     dataloader_drop_last=False,  # CRITICAL: Don't drop incomplete batches
+    perforate_model=True,
+    # Keep the DOING_HISTORY switch mode set above instead of switching at every schedule end.
+    perforated_switch_on_schedule_end=False,
 )
 
 
@@ -86,9 +84,7 @@ accuracy_metric = evaluate.load("accuracy")
 def compute_metrics(eval_pred):
     logits, labels = eval_pred
     predictions = np.argmax(logits, axis=1)
-    accuracy = accuracy_metric.compute(predictions=predictions, references=labels)[
-        "accuracy"
-    ]
+    accuracy = accuracy_metric.compute(predictions=predictions, references=labels)["accuracy"]
     return {"accuracy": accuracy}
 
 
@@ -99,9 +95,7 @@ def collate_fn(examples):
 
 
 class MyTrainer(Trainer):
-    def compute_loss(
-        self, model, inputs, num_items_in_batch=None, return_outputs=False
-    ):
+    def compute_loss(self, model, inputs, num_items_in_batch=None, return_outputs=False):
         outputs = model(inputs["x"])
         target = inputs["labels"]
         # FIXED: Apply log_softmax here before computing nll_loss
@@ -135,7 +129,6 @@ trainer = MyTrainer(
     eval_dataset=test_dset,
     data_collator=collate_fn,
     compute_metrics=compute_metrics,
-    using_perforatedai=True,
 )
 
 trainer.train()

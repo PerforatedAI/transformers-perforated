@@ -70,6 +70,12 @@ from .integrations.fsdp import get_fsdp_ckpt_kwargs, update_fsdp_plugin_peft
 from .integrations.liger import apply_liger_kernel
 from .integrations.neftune import activate_neftune, deactivate_neftune
 from .integrations.peft import MIN_PEFT_VERSION
+from .integrations.perforatedai import (
+    PerforatedAICycleCallback,
+    resolve_perforation,
+    set_cycle_length_from_max_steps,
+    setup_perforatedai,
+)
 from .integrations.tpu import save_tpu_checkpoint, tpu_spmd_dataloader, wrap_model_xla_fsdp
 from .loss.loss_utils import LOSS_MAPPING, ForCausalLMLoss
 from .modelcard import TrainingSummary
@@ -179,8 +185,10 @@ from .utils import (
 from .utils.import_utils import requires
 from .utils.quantization_config import QuantizationMethod
 
+
 try:
     from perforatedai import globals_perforatedai as GPA
+
     _PAI_AVAILABLE = True
 except ImportError:
     _PAI_AVAILABLE = False
@@ -385,7 +393,6 @@ class Trainer:
         optimizers: tuple[torch.optim.Optimizer | None, torch.optim.lr_scheduler.LambdaLR | None] = (None, None),
         optimizer_cls_and_kwargs: tuple[type[torch.optim.Optimizer], dict[str, Any]] | None = None,
         preprocess_logits_for_metrics: Callable[[torch.Tensor, torch.Tensor], torch.Tensor] | None = None,
-        using_perforatedai: bool = False,
     ):
         # Init flow:
         #   1. Args & seed               – defaults, determinism
@@ -407,12 +414,12 @@ class Trainer:
             args = TrainingArguments(output_dir=output_dir)
         self.args = args
         self.compute_loss_func = compute_loss_func
-        self.using_perforatedai = using_perforatedai
-        
-        # When using PerforatedAI, disable automatic saving to avoid conflicts
-        if self.using_perforatedai:
-            self.args.save_strategy = SaveStrategy.NO
-        # Seed must be set before instantiating the model when using model_init
+        if args.perforate_model and not _PAI_AVAILABLE:
+            raise ImportError("`perforate_model=True` requires the `perforatedai` package: `pip install perforatedai`")
+        # Counts PerforatedAI restructures, so that `perforated_restructure_lr_*_multiplier` applies
+        # only to the optimizers built after one. The first cycle then matches an unperforated run.
+        self._perforated_restructures = 0
+        # Seed must be set before instantiating the model when using model
         enable_full_determinism(self.args.seed) if self.args.full_determinism else set_seed(self.args.seed)
 
         # ---- 2. Accelerator & logging ----------------------------------------------
@@ -451,6 +458,13 @@ class Trainer:
             )
 
         validate_quantization_for_training(model)
+
+        # perforate_model=None perforates when the running script has a PerforatedAI config for this model.
+        self.perforating_model = resolve_perforation(model, self.args, eval_dataset, _PAI_AVAILABLE)
+        if self.perforating_model:
+            # When using PerforatedAI, disable automatic saving to avoid conflicts
+            self.args.save_strategy = SaveStrategy.NO
+            model = setup_perforatedai(model, self.args)
 
         # ---- 4. Distributed strategy ------------------------------------------------
         self.is_model_parallel = False
@@ -582,6 +596,8 @@ class Trainer:
             self.callbacks, self.model, self.processing_class, self.optimizer, self.lr_scheduler
         )
         self.add_callback(PrinterCallback if self.args.disable_tqdm else DEFAULT_PROGRESS_CALLBACK)
+        if self.perforating_model and self.args.perforated_switch_on_schedule_end:
+            self.add_callback(PerforatedAICycleCallback(self.args.perforated_improvement_threshold))
 
         # ---- 9. Hub & output ---------------------------------------------------------
         self.hub_model_id = None  # Set by init_hf_repo() when push_to_hub is enabled
@@ -1195,6 +1211,27 @@ class Trainer:
             else:
                 optimizer_cls, optimizer_kwargs = self.get_optimizer_cls_and_kwargs(self.args, opt_model)
 
+            if self.perforating_model:
+                from perforatedai import utils_perforatedai as UPA
+
+                base_lr = optimizer_kwargs.get("lr", self.args.learning_rate)
+                # PAI restarts the learning rate schedule at every restructure, so by default a
+                # converged model is retrained from the full learning rate, which can undo its
+                # convergence. Scale the base learning rate by the multiplier for the mode being
+                # entered, before the dendrite groups are split off below, so that dendrites end up
+                # at base_lr * restructure multiplier * dendrite_lr_multiplier.
+                restructure_multiplier = self._perforated_restructure_lr_multiplier()
+                if restructure_multiplier != 1.0:
+                    base_lr = base_lr * restructure_multiplier
+                    optimizer_kwargs["lr"] = base_lr
+                    # Groups that carry their own learning rate are scaled too, so a custom grouping
+                    # keeps its relative rates.
+                    for group in optimizer_grouped_parameters:
+                        if isinstance(group, dict) and group.get("lr") is not None:
+                            group["lr"] = group["lr"] * restructure_multiplier
+                # Moves dendrite parameters into their own groups, trained at PAI's `dendrite_lr_multiplier` times lr.
+                optimizer_grouped_parameters = UPA.get_parameter_groups(optimizer_grouped_parameters, base_lr)
+
             # Check if this is a factory (for complex optimizers like Muon, Dion)
             # Factories are instantiated first, then called with (opt_model, **kwargs)
             if is_optimizer_factory(optimizer_cls):
@@ -1478,10 +1515,11 @@ class Trainer:
             max_steps,
         ) = self.set_initial_training_values(args, train_dataloader)
 
-        if self.using_perforatedai:
+        if self.perforating_model:
             original_max_steps = max_steps
             max_steps = num_update_steps_per_epoch * 100000000  # Effectively infinite
             self._scheduler_max_steps = original_max_steps  # Real steps for LR scheduler
+            set_cycle_length_from_max_steps(args, num_update_steps_per_epoch)
         else:
             self._scheduler_max_steps = max_steps
         self.max_steps = max_steps
@@ -1489,7 +1527,9 @@ class Trainer:
         epochs_trained, steps_trained_in_current_epoch = self._init_training_state(
             max_steps, num_update_steps_per_epoch, num_train_epochs, resume_from_checkpoint, trial
         )
-        model, train_dataloader = self._prepare_for_training(self._scheduler_max_steps, train_dataloader, resume_from_checkpoint)
+        model, train_dataloader = self._prepare_for_training(
+            self._scheduler_max_steps, train_dataloader, resume_from_checkpoint
+        )
         self._train_dataloader = train_dataloader  # Store for access after restructuring
 
         # Train!
@@ -1522,11 +1562,10 @@ class Trainer:
         # on TPUs), then gets drained into _total_loss_scalar at each logging step.
         self._tr_loss = torch.tensor(0.0, device=args.device)
         self._total_loss_scalar = 0.0
+        self._perforated_train_loss_at_last_evaluation = (0.0, self.state.global_step)
         self._globalstep_last_logged = self.state.global_step
-        self._pai_last_score_total_loss = 0.0
-        self._pai_last_score_step = self.state.global_step
 
-        if self.using_perforatedai and self.optimizer is not None:
+        if self.perforating_model and self.optimizer is not None:
             self.optimizer.zero_grad()
         else:
             model.zero_grad()
@@ -1536,9 +1575,9 @@ class Trainer:
         if args.eval_on_start:
             self._evaluate(trial, ignore_keys_for_eval, skip_scheduler=True)
 
-        if self.using_perforatedai:
+        if self.perforating_model:
             GPA.pai_tracker.set_optimizer_instance(self.optimizer)
-        for epoch in range(epochs_trained, 100000000 if self.using_perforatedai else num_train_epochs):
+        for epoch in range(epochs_trained, 100000000 if self.perforating_model else num_train_epochs):
             self.control = self.callback_handler.on_epoch_begin(self.args, self.state, self.control)
             trainingComplete = self._run_epoch(
                 model=model,
@@ -1554,7 +1593,7 @@ class Trainer:
                 steps_trained_in_current_epoch=steps_trained_in_current_epoch,
             )
             model = self.model
-            if trainingComplete or ((not self.using_perforatedai) and self.control.should_training_stop):
+            if trainingComplete or ((not self.perforating_model) and self.control.should_training_stop):
                 break
 
         return self._finalize_training(trial, num_train_samples, start_time)
@@ -1797,13 +1836,26 @@ class Trainer:
                     grad_norm = self._get_grad_norm(model, grad_norm=grad_norm)
 
                     self.control = self.callback_handler.on_pre_optimizer_step(self.args, self.state, self.control)
-                    self.optimizer.step()
+                    if self._perforated_bypasses_grad_scaler():
+                        # Matches the unscaled backward above: step the optimizer without the scaler, so
+                        # accelerate takes its no-scaler branch instead of GradScaler.step().
+                        held_scaler, self.optimizer.scaler = self.optimizer.scaler, None
+                        try:
+                            self.optimizer.step()
+                        finally:
+                            self.optimizer.scaler = held_scaler
+                    else:
+                        self.optimizer.step()
                     self.control = self.callback_handler.on_optimizer_step(self.args, self.state, self.control)
 
                     # Check for NaN gradients
-                    if self.using_perforatedai and grad_norm is not None and (torch.isnan(torch.tensor(grad_norm)) if not isinstance(grad_norm, torch.Tensor) else torch.isnan(grad_norm)):
+                    if grad_norm is not None and (
+                        torch.isnan(torch.tensor(grad_norm))
+                        if not isinstance(grad_norm, torch.Tensor)
+                        else torch.isnan(grad_norm)
+                    ):
                         logger.warning(
-                            "\n" + "="*80 + "\n"
+                            "\n" + "=" * 80 + "\n"
                             f"⚠️  WARNING: NaN GRADIENT DETECTED at step {self.state.global_step}, epoch {epoch + (step + 1) / steps_in_epoch:.2f}\n"
                             "⚠️  This will cause model corruption and unreliable training!\n"
                             "⚠️  Common causes:\n"
@@ -1811,7 +1863,8 @@ class Trainer:
                             "⚠️    2. Numerical instability in the model\n"
                             "⚠️    3. Issues with input data (extreme values, inf, NaN)\n"
                             "⚠️  Try: lower learning rate, add gradient clipping (--max_grad_norm 1.0), or check your data.\n"
-                            + "="*80
+                            + "="
+                            * 80
                         )
 
                     # get leaning rate before update
@@ -1822,7 +1875,7 @@ class Trainer:
                         if not isinstance(self.lr_scheduler, (torch.optim.lr_scheduler.ReduceLROnPlateau, GreedyLR)):
                             self.lr_scheduler.step()
 
-                    if self.using_perforatedai and self.optimizer is not None:
+                    if self.perforating_model and self.optimizer is not None:
                         self.optimizer.zero_grad()
                     else:
                         model.zero_grad()
@@ -1844,9 +1897,14 @@ class Trainer:
                 else:
                     self.control = self.callback_handler.on_substep_end(self.args, self.state, self.control)
 
-                if trainingComplete or ((not self.using_perforatedai) and (self.control.should_epoch_stop or self.control.should_training_stop)):
+                if trainingComplete or (
+                    (not self.perforating_model)
+                    and (self.control.should_epoch_stop or self.control.should_training_stop)
+                ):
                     break
-            if trainingComplete or ((not self.using_perforatedai) and (self.control.should_epoch_stop or self.control.should_training_stop)):
+            if trainingComplete or (
+                (not self.perforating_model) and (self.control.should_epoch_stop or self.control.should_training_stop)
+            ):
                 break
 
         # PyTorch/XLA relies on the dataloader to insert mark_step each iteration.
@@ -1993,7 +2051,14 @@ class Trainer:
             if self.accelerator.distributed_type == DistributedType.DEEPSPEED:
                 kwargs["scale_wrt_gas"] = False
 
-            self.accelerator.backward(loss, **kwargs)
+            if self._perforated_bypasses_grad_scaler():
+                # PerforatedAI dendrite training ("p" mode) adds gradients through its own hook-driven,
+                # unscaled backward. If the loss were scaled here, the scaler would record no inf checks
+                # for the optimizer's dendrite parameters and `GradScaler.step` would hand a plain int to
+                # the fused optimizer (`found_inf.device` -> AttributeError). Bypass it for this phase.
+                loss.backward()
+            else:
+                self.accelerator.backward(loss, **kwargs)
 
             return loss.detach()
 
@@ -2149,35 +2214,40 @@ class Trainer:
             metrics = self._evaluate(trial, ignore_keys_for_eval)
 
             # Check for NaN in evaluation metrics
-            eval_loss = metrics.get('eval_loss')
-            if self.using_perforatedai and eval_loss is not None and (torch.isnan(torch.tensor(eval_loss)) if not isinstance(eval_loss, torch.Tensor) else torch.isnan(eval_loss)):
+            eval_loss = metrics.get("eval_loss")
+            if eval_loss is not None and (
+                torch.isnan(torch.tensor(eval_loss))
+                if not isinstance(eval_loss, torch.Tensor)
+                else torch.isnan(eval_loss)
+            ):
                 logger.warning(
-                    "\n" + "="*80 + "\n"
+                    "\n" + "=" * 80 + "\n"
                     f"⚠️  WARNING: NaN EVAL_LOSS DETECTED at step {self.state.global_step}, epoch {self.state.epoch:.2f}\n"
                     "⚠️  The model has become corrupted (likely from earlier NaN gradients)!\n"
                     "⚠️  Training metrics may appear to improve but the model is BROKEN.\n"
                     "⚠️  Try: lower learning rate, add gradient clipping (--max_grad_norm 1.0), check for data issues.\n"
-                    + "="*80
+                    + "="
+                    * 80
                 )
 
-            if self.using_perforatedai:
-                # Mean train loss since the previous PAI score; tr_loss holds steps not yet drained by logging
-                running_total_loss = self._total_loss_scalar + nested_gather(tr_loss, self.args.parallel_mode).mean().item()
-                steps_since_last_score = self.state.global_step - self._pai_last_score_step
-                train_loss_avg = (
-                    (running_total_loss - self._pai_last_score_total_loss) / steps_since_last_score
-                    if steps_since_last_score > 0
-                    else 0
-                )
-                self._pai_last_score_total_loss = running_total_loss
-                self._pai_last_score_step = self.state.global_step
+            if self.perforating_model:
+                # Get metric values
+                eval_loss = metrics.get("eval_loss")
+                # Mean training loss since the previous evaluation, including the steps not logged yet.
+                total_loss = self._total_loss_scalar + nested_gather(tr_loss, self.args.parallel_mode).mean().item()
+                last_total_loss, last_step = self._perforated_train_loss_at_last_evaluation
+                steps = self.state.global_step - last_step
+                train_loss_avg = (total_loss - last_total_loss) / steps if steps > 0 else 0
+                self._perforated_train_loss_at_last_evaluation = (total_loss, self.state.global_step)
                 # Map score names to their values and labels
                 score_map = {key: (val, key) for key, val in metrics.items()}
-                score_map['train_loss'] = (train_loss_avg, 'Train Loss')
+                score_map["train_loss"] = (train_loss_avg, "Train Loss")
 
                 missed_any = False
                 # Process extra scores (without validation score)
-                for score_name in GPA.pc.get_library_extra_scores() + GPA.pc.get_library_extra_scores_without_graphing():
+                for score_name in (
+                    GPA.pc.get_library_extra_scores() + GPA.pc.get_library_extra_scores_without_graphing()
+                ):
                     if score_name not in score_map:
                         print(f"Score name '{score_name}' not found in metrics, skipping...")
                         missed_any = True
@@ -2196,7 +2266,9 @@ class Trainer:
                 if validation_score_name in score_map:
                     score_value, score_label = score_map[validation_score_name]
                     if score_value is not None:
-                        self.model, restructured, trainingComplete = GPA.pai_tracker.add_validation_score(score_value, model)
+                        self.model, restructured, trainingComplete = GPA.pai_tracker.add_validation_score(
+                            score_value, model
+                        )
                     else:
                         restructured = False
                         trainingComplete = False
@@ -2205,27 +2277,45 @@ class Trainer:
                         f"Validation score '{validation_score_name}' not found in metrics. "
                         f"Available metrics: {list(score_map.keys())}"
                     )
-                    
-                if(missed_any):
+
+                if missed_any:
                     print("score map: ", score_map)
 
                 model = self.model
                 if restructured:
+                    # Counted before create_optimizer below, so that the new optimizer picks up
+                    # `perforated_restructure_lr_*_multiplier` for the mode just switched into.
+                    self._perforated_restructures += 1
                     self._move_model_to_device(self.model, self.args.device)
                     self.optimizer = None
                     self.lr_scheduler = None
                     self.create_optimizer()
-                    # accelerate keeps every prepared optimizer: stale ones leak their state and, under fp16,
-                    # clip_grad_norm_ unscales the shared params once per optimizer, shrinking gradients
-                    self.accelerator._optimizers.clear()
+                    # `prepare` appends to `accelerator._optimizers` and never removes, so every PAI
+                    # restructure leaves the superseded optimizer registered. With fp16,
+                    # `Accelerator.unscale_gradients` walks that whole list (it carries an upstream TODO
+                    # saying it "unscales all optimizers where we should only unscale the one where
+                    # parameters are"), so the stale entries break unscaling for the optimizer actually
+                    # being stepped: gradients stay multiplied by the loss scale and training stalls.
+                    # Only the optimizer created below should be registered.
+                    registered_optimizers = getattr(self.accelerator, "_optimizers", None)
+                    if registered_optimizers is not None:
+                        registered_optimizers.clear()
                     self.model, self.optimizer = self.accelerator.prepare(self.model, self.optimizer)
-                    self.create_scheduler(num_training_steps=self._scheduler_max_steps)
-                    self.callback_handler = CallbackHandler(
-                        self.callbacks, self.model, self.processing_class, self.optimizer, self.lr_scheduler
-                    )
-                    if hasattr(self, '_train_dataloader'):
-                        self.callback_handler.train_dataloader = self._train_dataloader
+                    # With perforated backpropagation, PAI drops the parameter groups that do not train in the
+                    # new mode, so the scheduler must be created after it.
                     GPA.pai_tracker.set_optimizer_instance(self.optimizer)
+                    self.create_scheduler(num_training_steps=self._scheduler_max_steps)
+                    # Reuse the current handler's callbacks: `self.callbacks` lacks the progress/printer callback
+                    # added through add_callback(), so rebuilding from it silently drops all training logs.
+                    self.callback_handler = CallbackHandler(
+                        self.callback_handler.callbacks,
+                        self.model,
+                        self.processing_class,
+                        self.optimizer,
+                        self.lr_scheduler,
+                    )
+                    if hasattr(self, "_train_dataloader"):
+                        self.callback_handler.train_dataloader = self._train_dataloader
                 self.model.train()
                 self.model_wrapped = self.model
                 self.callback_handler.model = self.model
@@ -2653,17 +2743,68 @@ class Trainer:
         input_tokens = torch.as_tensor(input_tokens, device=self.args.device, dtype=torch.int64)
         self.state.num_input_tokens_seen += self.accelerator.gather(input_tokens).sum().item()
 
+    def _perforated_restructure_lr_multiplier(self) -> float:
+        """
+        Learning rate multiplier for the PerforatedAI mode an optimizer is being built for.
+
+        PerforatedAI restarts the learning rate schedule at every restructure, so by default each
+        new cycle retrains from the full `learning_rate`. On an already converged model that undoes
+        the convergence, and the cycle can end below where it started. These multipliers let a run
+        continue at a fraction of the original rate instead, chosen per mode:
+        `perforated_restructure_lr_n_multiplier` for "n" mode, where the network and its integrated
+        dendrites train, and `perforated_restructure_lr_p_multiplier` for "p" mode, where candidate
+        dendrites train.
+
+        Returns 1.0 before the first restructure, so the first cycle matches an unperforated run and
+        stays comparable with a baseline. The dendrite parameters are scaled by this and then by
+        `dendrite_lr_multiplier` on top, so both multipliers apply to the original `learning_rate`.
+        """
+        if not self.perforating_model or self._perforated_restructures == 0:
+            return 1.0
+        mode = GPA.pai_tracker.member_vars.get("mode", "n")
+        if mode == "p":
+            return self.args.perforated_restructure_lr_p_multiplier
+        return self.args.perforated_restructure_lr_n_multiplier
+
+    def _perforated_bypasses_grad_scaler(self) -> bool:
+        """
+        True while PerforatedAI is training dendrites ("p" mode) and a gradient scaler is active.
+
+        PAI's dendrite gradients come from its own hook-driven backward, which is never scaled. Mixing
+        that with `GradScaler` leaves no inf checks recorded for the optimizer, so `GradScaler.step`
+        computes `found_inf` as `sum([])`, a plain int, and the fused optimizer then dereferences
+        `found_inf.device`. Bypassing the scaler for this phase is the documented fix; the main network
+        phase ("n" mode) keeps full mixed-precision behavior.
+        """
+        if not self.perforating_model:
+            return False
+        if getattr(self.optimizer, "scaler", None) is None:
+            return False
+        from perforatedai import globals_perforatedai as GPA
+
+        tracker = getattr(GPA, "pai_tracker", None)
+        member_vars = getattr(tracker, "member_vars", None)
+        return isinstance(member_vars, dict) and member_vars.get("mode") == "p"
+
     def _clip_grad_norm(self, model):
         """Clip gradients to max_grad_norm. Returns the pre-clip gradient norm."""
         if is_sagemaker_mp_enabled() and self.args.fp16:
             return self.optimizer.clip_master_grads(self.args.max_grad_norm)
+        if self._perforated_bypasses_grad_scaler():
+            # Gradients were produced unscaled, and `accelerator.clip_grad_norm_` would call
+            # `scaler.unscale_`, which raises once the scaler is left mid-state by the bypassed step.
+            return torch.nn.utils.clip_grad_norm_(model.parameters(), self.args.max_grad_norm)
         return self.accelerator.clip_grad_norm_(model.parameters(), self.args.max_grad_norm)
 
     def _get_grad_norm(self, model, grad_norm=None):
         """Return the gradient norm as a Python float."""
         if grad_norm is None:
-            # Compute norm without clipping (inf means no actual clipping happens)
-            grad_norm = self.accelerator.clip_grad_norm_(model.parameters(), float("inf"))
+            if self._perforated_bypasses_grad_scaler():
+                # Same reason as _clip_grad_norm: stay off the scaler while PAI trains dendrites.
+                grad_norm = torch.nn.utils.clip_grad_norm_(model.parameters(), float("inf"))
+            else:
+                # Compute norm without clipping (inf means no actual clipping happens)
+                grad_norm = self.accelerator.clip_grad_norm_(model.parameters(), float("inf"))
 
         if self.accelerator.distributed_type == DistributedType.DEEPSPEED:
             if hasattr(grad_norm, "item"):
@@ -3574,6 +3715,8 @@ class Trainer:
 
     def _load_best_model(self) -> None:
         """Load the best model found during training based on the tracked metric."""
+        if self.perforating_model:
+            return
         logger.info(f"Loading best model from {self.state.best_model_checkpoint} (score: {self.state.best_metric}).")
         best_model_path = os.path.join(self.state.best_model_checkpoint, WEIGHTS_NAME)
         best_safe_model_path = os.path.join(self.state.best_model_checkpoint, SAFE_WEIGHTS_NAME)
@@ -3917,6 +4060,8 @@ class Trainer:
 
         Will only save from the main process.
         """
+        if self.perforating_model:
+            return
 
         if output_dir is None:
             output_dir = self.args.output_dir

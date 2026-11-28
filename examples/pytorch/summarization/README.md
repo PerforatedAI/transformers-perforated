@@ -44,7 +44,7 @@ python run_summarization.py \
     --model_name_or_path google-t5/t5-small \
     --do_train \
     --do_eval \
-    --dataset_name cnn_dailymail \
+    --dataset_name abisee/cnn_dailymail \
     --dataset_config "3.0.0" \
     --source_prefix "summarize: " \
     --output_dir /tmp/tst-summarization \
@@ -53,11 +53,26 @@ python run_summarization.py \
     --predict_with_generate
 ```
 
+> **PerforatedAI (this fork):** this same command adds [PerforatedAI](https://github.com/PerforatedAI/PerforatedAI)
+> dendrites to the model, because `perforatedai_configs/t5-small.json` sits next to the script. It holds every
+> PerforatedAI setting: up to 5 ReLU dendrites on the attention outputs of the last decoder block, +0.87% parameters
+> each. The model is then evaluated every epoch, and each dendrite trains for another cycle of `--num_train_epochs`
+> epochs. Pass `--perforate_model False` to train without dendrites.
+>
+> | | Without dendrites | With 5 dendrites (+4.3% parameters) |
+> |---|---|---|
+> | Eval loss | 1.634 | **1.592** |
+> | ROUGE-1 / ROUGE-2 / ROUGE-L | 41.52 / 19.11 / 29.39 | **42.10 / 19.51 / 29.81** |
+> | Test loss (perplexity) | 1.642 (5.16) | **1.602 (4.96), −3.9% perplexity** |
+>
+> With a recent `huggingface_hub`, use the dataset's full id: `--dataset_name abisee/cnn_dailymail`.
+
+
 Only T5 models `google-t5/t5-small`, `google-t5/t5-base`, `google-t5/t5-large`, `google-t5/t5-3b` and `google-t5/t5-11b` must use an additional argument: `--source_prefix "summarize: "`.
 
 We used CNN/DailyMail dataset in this example as `google-t5/t5-small` was trained on it and one can get good scores even when pre-training with a very small sample.
 
-Extreme Summarization (XSum) Dataset is another commonly used dataset for the task of summarization. To use it replace `--dataset_name cnn_dailymail --dataset_config "3.0.0"` with  `--dataset_name xsum`.
+Extreme Summarization (XSum) Dataset is another commonly used dataset for the task of summarization. To use it replace `--dataset_name abisee/cnn_dailymail --dataset_config "3.0.0"` with  `--dataset_name xsum`.
 
 And here is how you would use it on your own files, after adjusting the values for the arguments
 `--train_file`, `--validation_file`, `--text_column` and `--summary_column` to match your setup:
@@ -155,7 +170,7 @@ then
 ```bash
 python run_summarization_no_trainer.py \
     --model_name_or_path google-t5/t5-small \
-    --dataset_name cnn_dailymail \
+    --dataset_name abisee/cnn_dailymail \
     --dataset_config "3.0.0" \
     --source_prefix "summarize: " \
     --output_dir ~/tmp/tst-summarization
@@ -178,7 +193,7 @@ that will check everything is ready for training. Finally, you can launch traini
 ```bash
 accelerate launch run_summarization_no_trainer.py \
     --model_name_or_path google-t5/t5-small \
-    --dataset_name cnn_dailymail \
+    --dataset_name abisee/cnn_dailymail \
     --dataset_config "3.0.0" \
     --source_prefix "summarize: " \
     --output_dir ~/tmp/tst-summarization

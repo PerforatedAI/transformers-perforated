@@ -36,7 +36,7 @@ Here we show how to fine-tune a [DETR](https://huggingface.co/facebook/detr-resn
 ```bash
 python run_object_detection.py \
     --model_name_or_path facebook/detr-resnet-50 \
-    --dataset_name cppe-5 \
+    --dataset_name rishitdagli/cppe-5 \
     --do_train true \
     --do_eval true \
     --output_dir detr-finetuned-cppe-5-10k-steps \
@@ -64,6 +64,21 @@ python run_object_detection.py \
     --hub_strategy end \
     --seed 1337
 ```
+
+> **PerforatedAI (this fork):** this same command adds [PerforatedAI](https://github.com/PerforatedAI/PerforatedAI)
+> dendrites to the model, because `perforatedai_configs/detr-resnet-50.json` sits next to the script. It holds every
+> PerforatedAI setting: up to 5 dendrites on the class and box prediction heads, +0.32% parameters each. Each dendrite
+> trains for another cycle of `--num_train_epochs` epochs. Pass `--perforate_model False` to train without dendrites.
+>
+> | | Without dendrites | With 3 dendrites (+0.97% parameters) |
+> |---|---|---|
+> | Validation mAP (best epoch) | 0.280 | **0.325** |
+> | Test mAP | 0.397 | **0.426** |
+>
+> With a recent `huggingface_hub`, use the dataset's full id: `--dataset_name rishitdagli/cppe-5`. With albumentations
+> 2.x, the script stops on 18 training boxes that lie outside their images. Both runs above used a copy of the dataset
+> without those boxes.
+
 
 > Note:  
 `--eval_do_concat_batches false` is required for correct evaluation of detection models;  
@@ -103,7 +118,7 @@ that will check everything is ready for training. Finally, you can launch traini
 ```bash
 accelerate launch run_object_detection_no_trainer.py \
     --model_name_or_path "facebook/detr-resnet-50" \
-    --dataset_name cppe-5 \
+    --dataset_name rishitdagli/cppe-5 \
     --output_dir "detr-resnet-50-finetuned" \
     --num_train_epochs 100 \
     --image_square_size 600 \

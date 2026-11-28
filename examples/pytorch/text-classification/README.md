@@ -42,6 +42,20 @@ python run_glue.py \
   --output_dir /tmp/$TASK_NAME/
 ```
 
+> **PerforatedAI (this fork):** this same command adds [PerforatedAI](https://github.com/PerforatedAI/PerforatedAI)
+> dendrites to the model, because `perforatedai_configs/bert-base-cased.json` sits next to the script. It holds every
+> PerforatedAI setting: up to 5 dendrites on the classifier (+0.0014% parameters each), with each cycle picked by
+> validation accuracy. Each dendrite trains for another cycle of `--num_train_epochs` epochs. Pass
+> `--perforate_model False` to train without dendrites. The JSON was tuned on MRPC.
+>
+> | MRPC validation | Without dendrites | With 3 dendrites (+0.004% parameters) |
+> |---|---|---|
+> | Accuracy | 83.82% | **86.03%** (9 more correct of 408) |
+> | F1 | 88.58 | **90.58** |
+>
+> Because cycles are picked by accuracy, the validation loss rises (0.40 to 0.84).
+
+
 where task name can be one of cola, sst2, mrpc, stsb, qqp, mnli, qnli, rte, wnli.
 
 We get the following results on the dev set of the benchmark with the previous commands (with an exception for MRPC and
@@ -69,7 +83,7 @@ The following example fine-tunes BERT on the `imdb` dataset hosted on our [hub](
 ```bash
 python run_glue.py \
   --model_name_or_path google-bert/bert-base-cased \
-  --dataset_name imdb  \
+  --dataset_name stanfordnlp/imdb  \
   --do_train \
   --do_predict \
   --max_seq_length 128 \
@@ -130,6 +144,22 @@ python run_classification.py \
     --output_dir /tmp/${dataset}_${subset}/ 
 ```
  It results in a Micro F1 score of around 0.82 without any text and label filtering. Note that you have to explicitly remove the "unused" split from the dataset, since it is not used for classification.
+
+> **PerforatedAI (this fork):** this same command adds [PerforatedAI](https://github.com/PerforatedAI/PerforatedAI)
+> dendrites to the model, because `perforatedai_configs/bert-base-uncased.json` sits next to the script. It holds every
+> PerforatedAI setting: up to 5 dendrites on the classifier (+0.08% parameters each), with each cycle picked by micro
+> F1. Each dendrite trains for another cycle of `--num_train_epochs` epochs. Pass `--perforate_model False` to train
+> without dendrites.
+>
+> | | Without dendrites | With 5 dendrites (+0.42% parameters) |
+> |---|---|---|
+> | Micro F1 | 0.716 | **0.849** |
+>
+> Here the run without dendrites reached 0.716, not the 0.82 quoted above.
+>
+> With a recent `huggingface_hub`, use `--dataset_name ucirvine/reuters21578 --trust_remote_code True`; the dataset is
+> a loading script. It has no validation split, so the script evaluates on the test split, and PerforatedAI picks its
+> cycles on that split too.
 
 ### Mixed precision training
 

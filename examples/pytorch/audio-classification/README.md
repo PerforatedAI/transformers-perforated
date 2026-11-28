@@ -31,7 +31,7 @@ The following command shows how to fine-tune [wav2vec2-base](https://huggingface
 ```bash
 python run_audio_classification.py \
     --model_name_or_path facebook/wav2vec2-base \
-    --dataset_name superb \
+    --dataset_name s3prl/superb \
     --dataset_config_name ks \
     --output_dir wav2vec2-base-ft-keyword-spotting \
     --remove_unused_columns False \
@@ -71,7 +71,7 @@ The following command shows how to fine-tune [wav2vec2-base](https://huggingface
 ```bash
 python run_audio_classification.py \
     --model_name_or_path facebook/wav2vec2-base \
-    --dataset_name common_language \
+    --dataset_name regisss/common_language \
     --audio_column_name audio \
     --label_column_name language \
     --output_dir wav2vec2-base-lang-id \
@@ -102,6 +102,11 @@ python run_audio_classification.py \
 On 4 V100 GPUs (16GB), this script should run in ~1 hour and yield accuracy of **79.45%**.
 
 👀 See the results here: [anton-l/wav2vec2-base-lang-id](https://huggingface.co/anton-l/wav2vec2-base-lang-id)
+
+> [!NOTE]
+> The original `common_language` is a loading-script dataset, which `datasets` no longer runs, so
+> the command above uses `regisss/common_language` instead: the same 22,194 / 5,888 / 5,963 splits
+> over 45 languages, with an `audio` column and a `language` class label.
 
 ## Sharing your model on 🤗 Hub
 
@@ -144,3 +149,63 @@ It has been verified that the script works for the following datasets:
 | Keyword Spotting | [facebook/hubert-base-ls960](https://huggingface.co/facebook/hubert-base-ls960) | 12 | 0.9819 | 1 V100 GPU | 14min  | [here](https://huggingface.co/anton-l/hubert-base-ft-keyword-spotting) |
 | Keyword Spotting | [asapp/sew-mid-100k](https://huggingface.co/asapp/sew-mid-100k) | 24 | 0.9757 | 1 V100 GPU | 15min  | [here](https://huggingface.co/anton-l/sew-mid-100k-ft-keyword-spotting) |
 | Common Language | [facebook/wav2vec2-base](https://huggingface.co/facebook/wav2vec2-base) | 12 | 0.7945 | 4 V100 GPUs | 1h10m  | [here](https://huggingface.co/anton-l/wav2vec2-base-lang-id) |
+
+## PerforatedAI dendrites
+
+In this fork, `run_audio_classification.py` adds [PerforatedAI](https://github.com/PerforatedAI/PerforatedAI)
+dendrites to `facebook/wav2vec2-base`, because `perforatedai_configs/wav2vec2-base.json` sits next to the script. Every
+PerforatedAI setting lives in that JSON, and any key left out of it keeps its library default. Pass
+`--perforate_model False` to train without dendrites, or `--perforated_config_file` to use another JSON.
+
+Install the library with `pip install perforatedai`. Dendrites are then trained by gradient descent. The separate
+`perforatedbp` package enables Perforated Backpropagation instead; it needs a license, and the example works without
+it.
+
+The results below come from the Keyword Spotting command from [Single-GPU](#single-gpu) above, with checkpoint saving
+off (`--save_strategy no`, without `--load_best_model_at_end`, `--save_total_limit` and `--push_to_hub`) and the
+dataset's full id, which a recent `huggingface_hub` needs:
+
+```bash
+python run_audio_classification.py \
+    --model_name_or_path facebook/wav2vec2-base \
+    --dataset_name s3prl/superb \
+    --dataset_config_name ks \
+    --output_dir wav2vec2-base-ft-keyword-spotting-perforatedai \
+    --remove_unused_columns False \
+    --do_train \
+    --do_eval \
+    --fp16 \
+    --learning_rate 3e-5 \
+    --max_length_seconds 1 \
+    --attention_mask False \
+    --warmup_steps 0.1 \
+    --num_train_epochs 5 \
+    --per_device_train_batch_size 32 \
+    --gradient_accumulation_steps 4 \
+    --per_device_eval_batch_size 32 \
+    --dataloader_num_workers 4 \
+    --logging_strategy steps \
+    --logging_steps 10 \
+    --eval_strategy epoch \
+    --save_strategy no \
+    --metric_for_best_model accuracy \
+    --seed 0
+```
+
+PerforatedAI repeats the 5-epoch schedule once per cycle, adding one dendrite per cycle, and stops on its own when a
+cycle improves the best accuracy by less than `pai_improvement_threshold` (0.1%). A run therefore takes several times
+longer than the plain example.
+
+### Expected results
+
+Keyword Spotting, `facebook/wav2vec2-base`, one RTX PRO 6000, `--fp16`, gradient-descent dendrites.
+Accuracy is `eval_accuracy` on the 6,798-example validation split, mean ± sample standard deviation.
+
+| Run | Seeds | Accuracy | Added parameters |
+|-----|-------|----------|------------------|
+| The command above with `--perforate_model False` | 5 | 0.9824 ± 0.0010 | — |
+| The command above, 1–2 dendrites | 4 | **0.9842 ± 0.0008** | +0.21% to +0.42% |
+
+Dendrites cut the error of the published recipe by about 10% relative, for under half a percent more parameters.
+Per-seed perforated results were 0.9851 (2 dendrites), 0.9844, 0.9838 and 0.9832 (1 dendrite each) — the best seed,
+0.9851, is higher than any unperforated run.
