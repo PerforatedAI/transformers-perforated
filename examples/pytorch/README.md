@@ -30,8 +30,26 @@ schedule again. It scores the model after every epoch, by eval loss or by a metr
 the best model of all cycles. Training ends when new dendrites stop improving the best score by at least 0.1%
 (`--perforated_improvement_threshold`), or when the config's maximum number of dendrites is reached.
 
-**Running an example.** Install the library with `pip install perforatedai` and run the example's README command
-unchanged. The fork perforates the model on its own when the script's folder has
+**Setup.** Clone the fork, install it in editable mode so it replaces any installed `transformers`, and install
+`perforatedai`:
+
+```bash
+git clone https://github.com/PerforatedAI/transformers-perforated.git
+cd transformers-perforated
+pip install -e .
+pip install perforatedai
+```
+
+If you also want to track upstream HuggingFace changes, add the original repo as a remote:
+
+```bash
+git remote add upstream https://github.com/huggingface/transformers.git
+```
+
+After that, any training command you have already been running works without change — the editable install means
+Python uses this fork's code automatically.
+
+**Running an example.** Run the example's README command unchanged. The fork perforates the model on its own when the script's folder has
 `perforatedai_configs/<model name>.json`, where the model name is the last part of `--model_name_or_path`. That JSON
 holds every PerforatedAI setting. Pass `--perforate_model False` to run the plain example, or
 `--perforated_config_file` to use another JSON. Examples without a config train as usual.
@@ -46,8 +64,12 @@ holds every PerforatedAI setting. Pass `--perforate_model False` to run the plai
 **Examples with a config.** Each result compares the README command with and without dendrites. The linked README
 has the command, any changes it needed and the details of each comparison.
 
-These are default-against-default comparisons. The examples' published recipes are not maximally optimized, and we
-have not tuned either side of the table.
+These are default-against-default comparisons run on each example's stock README command. We have not tuned
+hyperparameters or increased epoch counts for either side. Running more epochs, tuning the learning rate, or
+adjusting batch size would likely improve both the baseline and the perforated result — the goal of this table is
+not to make an academically rigorous claim. The goal of this fork is to let you try dendrites on your own project
+with a single `git clone`, see whether they help in your real-world setting, and give us feedback. The scores here
+are a sanity check that the approach is worth your time, not a ceiling.
 
 | Example | Script and model | Metric | Without dendrites | With dendrites | Added parameters |
 |---|---|---|---|---|---|

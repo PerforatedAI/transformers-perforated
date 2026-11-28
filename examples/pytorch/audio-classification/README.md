@@ -209,38 +209,3 @@ Accuracy is `eval_accuracy` on the 6,798-example validation split, mean ± sampl
 Dendrites cut the error of the published recipe by about 10% relative, for under half a percent more parameters.
 Per-seed perforated results were 0.9851 (2 dendrites), 0.9844, 0.9838 and 0.9832 (1 dendrite each) — the best seed,
 0.9851, is higher than any unperforated run.
-
-### Lower the learning rate after each restructure
-
-PerforatedAI restarts the learning rate schedule every time it adds a dendrite, so by default each
-cycle retrains from the full `--learning_rate`. A recipe whose learning rate is meant for fine-tuning
-a pretrained checkpoint, such as the `3e-4` of the Language Identification command above, can be
-hotter than an already well-trained model wants.
-
-`--perforated_restructure_lr_n_multiplier` scales the learning rate of the cycles after a
-restructure, leaving the first cycle alone so that it still matches an unperforated baseline. On that
-recipe, `--perforated_restructure_lr_n_multiplier 0.1` had every cycle improve on the one before:
-0.8011, 0.8111, 0.8212. `0.01` improved by less, so the multiplier can be set too low as well as too
-high. `--perforated_restructure_lr_p_multiplier` does the same for p mode, which only exists with
-perforated backpropagation. Dendrite parameters are scaled by whichever multiplier applies and then
-by `dendrite_lr_multiplier` on top, both relative to `--learning_rate`.
-
-Reach for this whenever a cycle ends below the one before it. A new dendrite's output weights start
-at 0, so the network is unchanged at the moment it is added — a cycle that goes backwards is the
-restarted schedule being too hot for the model, not the dendrites.
-
-### Notes on the config
-
-Two settings in `perforatedai_configs/wav2vec2-base.json` are specific to this model:
-
-- `module_ids_to_track` lists the seven `wav2vec2.feature_extractor.conv_layers.*.conv` modules. The script calls
-  `model.freeze_feature_encoder()`, so those convolutions never receive a backward pass. Perforating them (they match
-  `Conv1d` in `module_names_to_perforate`) makes PerforatedAI fail at the first switch with a missing
-  `dendrite_storage_shape`. Tracking them instead is the documented fix.
-- `module_settings` gives `.classifier` an `output_dimensions` of `[-1, 0]`, matching the 2-D `(batch, labels)` output
-  of the classification head rather than the 3-D default.
-
-`perforated_backpropagation` and `no_extra_n_modes` are deliberately absent. `perforatedai` sets both when it is
-imported, which marks them as manually set, and manually set keys are never overwritten by a config file — so a value
-for either in the JSON is silently ignored. Setting `perforated_backpropagation` to `true` without the `perforatedbp`
-package also raises `ValueError`. Leaving both out lets the same file work with or without that package.
