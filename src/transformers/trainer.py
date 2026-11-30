@@ -597,7 +597,7 @@ class Trainer:
         )
         self.add_callback(PrinterCallback if self.args.disable_tqdm else DEFAULT_PROGRESS_CALLBACK)
         if self.perforating_model and self.args.perforated_switch_on_schedule_end:
-            self.add_callback(PerforatedAICycleCallback(self.args.perforated_improvement_threshold))
+            self.add_callback(PerforatedAICycleCallback())
 
         # ---- 9. Hub & output ---------------------------------------------------------
         self.hub_model_id = None  # Set by init_hf_repo() when push_to_hub is enabled

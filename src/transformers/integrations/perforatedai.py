@@ -126,9 +126,7 @@ def setup_perforatedai(model, args):
         if GPA.pc.get_perforated_backpropagation():
             # Dendrite training with perforated backpropagation also runs for one whole schedule.
             GPA.pc.set_p_fixed_switch_num(int(args.num_train_epochs))
-        # PAI applies its threshold between the epochs of a cycle too, so keep every improvement and let
-        # PerforatedAICycleCallback apply `perforated_improvement_threshold` to whole cycles.
-        GPA.pc.set_improvement_threshold([0.0])
+        GPA.pc.set_improvement_threshold([args.perforated_improvement_threshold])
     if is_perforated(model):
         return model
 
@@ -149,13 +147,11 @@ def setup_perforatedai(model, args):
 
 class PerforatedAICycleCallback(TrainerCallback):
     """
-    Ends PAI training at the first cycle whose best validation score beats the best of all previous cycles by less
-    than `min_improvement` (relative), by capping `max_dendrites` right before PAI handles the end of that cycle.
-    Used with `perforated_switch_on_schedule_end`, which sets PAI to `DOING_FIXED_SWITCH`.
+    Logs a per-cycle summary (best validation score and relative improvement over all previous cycles) at the end of
+    each PAI cycle. Used with `perforated_switch_on_schedule_end`, which sets PAI to `DOING_FIXED_SWITCH`.
     """
 
-    def __init__(self, min_improvement):
-        self.min_improvement = min_improvement
+    def __init__(self):
         self.best_before_cycle = None
         self.cycle_best = None
         self.training_ended = False
@@ -188,10 +184,6 @@ class PerforatedAICycleCallback(TrainerCallback):
                 f"PAI cycle {cycle} ended with best {score_name} {self.cycle_best:.6f}, {improvement:.4%} better than "
                 f"the previous best {self.best_before_cycle:.6f}"
             )
-            if improvement < self.min_improvement:
-                logger.info(f"Improvement is below {self.min_improvement:.4%}, ending PAI training after this cycle")
-                # PAI finishes and reloads its best model instead of restarting once this many dendrites are added.
-                GPA.pc.set_max_dendrites(cycle)
         if self.best_before_cycle is None or sign * (self.cycle_best - self.best_before_cycle) > 0:
             self.best_before_cycle = self.cycle_best
         self.cycle_best = None

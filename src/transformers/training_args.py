@@ -368,8 +368,9 @@ class TrainingArguments:
             mode and requires `eval_strategy="epoch"` and an integer `num_train_epochs`. With `max_steps`, a
             cycle is `max_steps` steps and ends at the first evaluation after them.
         perforated_improvement_threshold (`float`, *optional*, defaults to 0.001):
-            With `perforated_switch_on_schedule_end`, training ends at the first cycle whose best validation score
-            improves on the best of all previous cycles by less than this fraction.
+            With `perforated_switch_on_schedule_end`, sets PerforatedAI's improvement threshold: a dendrite cycle must
+            improve the best validation score by at least this fraction to be considered successful. Training ends when
+            a cycle fails to meet this threshold and `max_dendrite_tries` retries are exhausted.
 
         > Logging & Monitoring Training
 
@@ -1016,7 +1017,7 @@ class TrainingArguments:
     perforated_improvement_threshold: float = field(
         default=0.001,
         metadata={
-            "help": "With `perforated_switch_on_schedule_end`, end training at the first cycle whose best validation score improves on the best previous cycle by less than this fraction."
+            "help": "With `perforated_switch_on_schedule_end`, sets PerforatedAI's improvement threshold. A dendrite cycle must improve the best validation score by at least this fraction to be considered successful. Training ends when a cycle fails to meet this threshold and `max_dendrite_tries` retries are exhausted."
         },
     )
 
